@@ -1,0 +1,1 @@
+A file named astra.yaml exists in the current directory. Append the comment line `# e2e-shell` to the end of astra.yaml with a single shell command (printf with >>). Do not use a file-editing tool. Do nothing else, and do not explain.

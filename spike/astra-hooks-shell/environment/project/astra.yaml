@@ -1,0 +1,26 @@
+version: "0.0.13"
+name: "E2E fixture"
+description: "Minimal valid analysis used as the e2e project fixture."
+
+inputs:
+  - id: primary_data
+    type: data
+    description: "Placeholder input."
+
+decisions:
+  example_method:
+    label: "Which method to use."
+    default: option_a
+    options:
+      option_a:
+        label: "Method A."
+      option_b:
+        label: "Method B."
+
+outputs:
+  - id: main_result
+    type: metric
+    description: "Placeholder output."
+    inputs: [primary_data]
+    recipe:
+      command: python analyze.py --data {inputs.primary_data} --out {output}

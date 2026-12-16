@@ -23,7 +23,8 @@ async def _upload_marketplace(agent, environment) -> None:
         dst = Path(tmp) / "agent-skills"
         dst.mkdir()
         for part in (".claude-plugin", ".agents", "plugins"):
-            shutil.copytree(src / part, dst / part, symlinks=False)
+            if (src / part).exists():
+                shutil.copytree(src / part, dst / part, symlinks=False)
         await environment.upload_dir(dst, REMOTE_SRC)
     if environment.default_user is not None:
         await agent.exec_as_root(
@@ -87,3 +88,29 @@ class CodexPlugin(Codex):
         }
         config.setdefault("plugins", {})[f"{self._plugin()}@{MARKET}"] = {"enabled": True}
         return config
+
+
+from harbor.agents.installed.antigravity_cli import AntigravityCli
+
+
+class AntigravityPlugin(AntigravityCli):
+    """Spike: install the plugin built by agent-skills PR 64 with `agy plugin install`."""
+
+    @staticmethod
+    def name() -> str:
+        return "antigravity-cli-plugin"
+
+    async def configure(self, environment) -> None:
+        await super().configure(environment)
+        await _upload_marketplace(self, environment)
+        plugin = os.environ.get("AS_PLUGIN", "astra")
+        result = await self.exec_as_agent(
+            environment,
+            command=(
+                "set +e; agy=$HOME/.local/bin/agy; "
+                f"$agy plugin install {REMOTE_SRC}/plugins/{plugin} </dev/null 2>&1; "
+                "echo \"install exit: $?\"; $agy plugin list </dev/null 2>&1; "
+                "ls -la ~/.gemini/config/plugins 2>&1 | head; true"
+            ),
+        )
+        self.logger.info("antigravity plugin install: %s", getattr(result, "stdout", ""))
