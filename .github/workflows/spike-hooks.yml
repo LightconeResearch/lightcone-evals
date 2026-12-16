@@ -13,49 +13,6 @@ env:
   HARBOR_VERSION: "0.28.0"
 
 jobs:
-  # The PR gate as proposed: hook checks, 2 harnesses, astra and lightcone,
-  # with the shell-edit fix from agent-skills PR 73. Workflow wall time of
-  # this job group is the gate time.
-  gate:
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { name: claude-astra, agent: "plugin_agents:ClaudeCodePlugin", model: claude-haiku-5-5, extra: "", plugin: astra, task: astra-hooks, k: 3 }
-          - { name: codex-astra, agent: "plugin_agents:CodexPlugin", model: gpt-5.4-mini, extra: "--ak dangerously_bypass_hook_trust=true", plugin: astra, task: astra-hooks, k: 3 }
-          - { name: claude-astra-shell, agent: "plugin_agents:ClaudeCodePlugin", model: claude-haiku-5-5, extra: "", plugin: astra, task: astra-hooks-shell, k: 3 }
-          - { name: codex-astra-shell, agent: "plugin_agents:CodexPlugin", model: gpt-5.4-mini, extra: "--ak dangerously_bypass_hook_trust=true", plugin: astra, task: astra-hooks-shell, k: 3 }
-          - { name: codex-nano-shell, agent: "plugin_agents:CodexPlugin", model: gpt-5.4-nano, extra: "--ak dangerously_bypass_hook_trust=true", plugin: astra, task: astra-hooks, k: 3 }
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/checkout@v4
-        with: { repository: LightconeResearch/agent-skills, ref: kamo/astra-hook-shell-edits, path: agent-skills }
-      - uses: astral-sh/setup-uv@v6
-      - run: uv tool install "harbor==$HARBOR_VERSION"
-      - name: Agent with the real plugin
-        env:
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-          AS_PLUGIN_SRC: ${{ github.workspace }}/agent-skills
-          AS_PLUGIN: ${{ matrix.plugin }}
-          PYTHONPATH: ${{ github.workspace }}/spike/agents
-        run: |
-          start=$(date +%s)
-          harbor run -p spike/${{ matrix.task }} -a "${{ matrix.agent }}" -m "${{ matrix.model }}" ${{ matrix.extra }} -k ${{ matrix.k }} \
-            -e docker -o jobs/${{ matrix.name }} --job-name agent -q -y || true
-          echo "harbor seconds: $(( $(date +%s) - start ))"
-          for t in jobs/${{ matrix.name }}/agent/*/; do
-            [ -f "$t/result.json" ] || continue
-            echo "RESULT ${{ matrix.name }} $(jq -c '{e: (.exception_info.exception_type // "none"), cost: .agent_result.cost_usd}' "$t/result.json") $(cat "$t/verifier/reward.json" 2>/dev/null || echo none)"
-          done
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: gate-${{ matrix.name }}
-          path: jobs/${{ matrix.name }}
-
   # Outcome task on Harbor 0.28.0, with the real lightcone plugin installed.
   outcome:
     runs-on: ubuntu-latest
@@ -72,11 +29,8 @@ jobs:
         with: { repository: LightconeResearch/agent-skills, ref: kamo/astra-hook-shell-edits, path: agent-skills }
       - uses: astral-sh/setup-uv@v6
       - run: uv tool install "harbor==$HARBOR_VERSION"
-      - name: Pin lightcone-cli main
-        run: |
-          sha=$(git ls-remote https://github.com/LightconeResearch/lightcone-cli main | cut -f1)
-          sed -i "s|^ARG LIGHTCONE_COMMIT=.*|ARG LIGHTCONE_COMMIT=$sha|" lightcone-cli/snae-build/environment/Dockerfile
-          echo "lightcone-cli $sha"
+      - name: Keep the task's own lightcone-cli pin
+        run: grep '^ARG LIGHTCONE_COMMIT=' lightcone-cli/snae-build/environment/Dockerfile
       - name: Oracle
         if: matrix.name == 'snae-claude-sonnet'
         run: |
@@ -104,7 +58,7 @@ jobs:
           path: jobs/${{ matrix.name }}
 
   # The five smoke tasks from lightcone-evals PR 2: oracle only, on Harbor
-  # 0.28.0, with lightcone-cli main pinned.
+  # 0.28.0, with each task's own lightcone-cli pin.
   smoke-oracle:
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -115,39 +69,10 @@ jobs:
       - run: uv tool install "harbor==$HARBOR_VERSION"
       - name: Oracle on each task
         run: |
-          sha=$(git ls-remote https://github.com/LightconeResearch/lightcone-cli main | cut -f1)
           for d in agent-skills/astra/* lightcone-cli/lc-materialize lightcone-cli/lc-wire-recipe; do
-            sed -i "s|^ARG LIGHTCONE_COMMIT=.*|ARG LIGHTCONE_COMMIT=$sha|" "$d/environment/Dockerfile"
             n=$(basename "$d")
             harbor run -p "$d" -a oracle -e docker -o jobs --job-name "$n" -q -y > /dev/null 2>&1 || true
+            jq -r '.exception_info.exception_message // empty | tostring' jobs/$n/*/result.json 2>/dev/null | grep -i -E "error|no such|fail" | head -3
             echo "RESULT smoke-$n $(jq -c '{e: (.exception_info.exception_type // "none")}' jobs/$n/*/result.json 2>/dev/null) $(cat jobs/$n/*/verifier/reward.json 2>/dev/null || echo none)"
           done
 
-  # Antigravity, zero cost: fake key. Shows whether the PR 64 plugin installs
-  # and whether SessionStart runs before the model call fails.
-  antigravity:
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/checkout@v4
-        with: { repository: LightconeResearch/agent-skills, ref: antigravity-support, path: agent-skills }
-      - uses: astral-sh/setup-uv@v6
-      - run: uv tool install "harbor==$HARBOR_VERSION"
-      - name: Antigravity with the PR 64 plugin (fake key)
-        env:
-          GEMINI_API_KEY: fake-key-for-install-test
-          AS_PLUGIN_SRC: ${{ github.workspace }}/agent-skills
-          AS_PLUGIN: astra
-          PYTHONPATH: ${{ github.workspace }}/spike/agents
-        run: |
-          ls agent-skills/plugins/astra agent-skills/plugins/astra/.antigravity-plugin 2>&1 | head
-          harbor run -p spike/astra-hooks -a plugin_agents:AntigravityPlugin -m gemini-3-flash -e docker -o jobs/ag --job-name agent -y > ag.log 2>&1 || true
-          grep -i -E "antigravity plugin install|install exit|plugin" ag.log | head -20
-          t=$(dirname "$(ls jobs/ag/agent/*/result.json | head -1)")
-          echo "RESULT antigravity $(jq -c '{e: (.exception_info.exception_type // "none"), m: (.exception_info.exception_message // "" | tostring | .[:200])}' "$t/result.json") $(cat "$t/verifier/reward.json" 2>/dev/null || echo none)"
-          ls -la "$t/agent" 2>&1 | head
-          grep -l "E2E fixture" -r "$t/agent" 2>/dev/null | head
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with: { name: antigravity, path: jobs/ag }
