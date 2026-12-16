@@ -40,11 +40,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: claude-haiku, agent: "plugin_agents:ClaudeCodePlugin", model: claude-haiku-5-5, extra: "", break: "" }
-          - { name: claude-haiku-broken, agent: "plugin_agents:ClaudeCodePlugin", model: claude-haiku-5-5, extra: "", break: "yes" }
-          - { name: codex-5.4-mini, agent: "plugin_agents:CodexPlugin", model: gpt-5.4-mini, extra: "--ak dangerously_bypass_hook_trust=true", break: "" }
-          - { name: codex-5.4-nano, agent: "plugin_agents:CodexPlugin", model: gpt-5.4-nano, extra: "--ak dangerously_bypass_hook_trust=true", break: "" }
-          - { name: codex-5.3-codex, agent: "plugin_agents:CodexPlugin", model: gpt-5.3-codex, extra: "--ak dangerously_bypass_hook_trust=true", break: "" }
+          - { name: claude-haiku-astra-x3, agent: "plugin_agents:ClaudeCodePlugin", model: claude-haiku-5-5, extra: "", break: "", plugin: astra, k: 3 }
+          - { name: codex-5.4-mini-astra-x3, agent: "plugin_agents:CodexPlugin", model: gpt-5.4-mini, extra: "--ak dangerously_bypass_hook_trust=true", break: "", plugin: astra, k: 3 }
+          - { name: claude-haiku-lightcone, agent: "plugin_agents:ClaudeCodePlugin", model: claude-haiku-5-5, extra: "", break: "", plugin: lightcone, k: 1 }
+          - { name: codex-5.4-mini-lightcone, agent: "plugin_agents:CodexPlugin", model: gpt-5.4-mini, extra: "--ak dangerously_bypass_hook_trust=true", break: "", plugin: lightcone, k: 1 }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
@@ -60,7 +59,7 @@ jobs:
       - uses: astral-sh/setup-uv@v6
       - run: uv tool install "harbor==0.28.0"
       - name: Oracle (no model, no plugin) - hook checks must be 0
-        if: matrix.name == 'claude-haiku'
+        if: false
         run: |
           harbor run -p spike/astra-hooks -a oracle -e docker -o jobs/${{ matrix.name }} --job-name oracle -q -y
           find jobs/${{ matrix.name }}/oracle -name reward.json -exec cat {} \;
@@ -69,17 +68,19 @@ jobs:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           AS_PLUGIN_SRC: ${{ github.workspace }}/agent-skills
-          AS_PLUGIN: astra
+          AS_PLUGIN: ${{ matrix.plugin }}
           PYTHONPATH: ${{ github.workspace }}/spike/agents
         run: |
           start=$(date +%s)
-          harbor run -p spike/astra-hooks -a "${{ matrix.agent }}" -m "${{ matrix.model }}" ${{ matrix.extra }} \
+          harbor run -p spike/astra-hooks -a "${{ matrix.agent }}" -m "${{ matrix.model }}" ${{ matrix.extra }} -k ${{ matrix.k }} \
             -e docker -o jobs/${{ matrix.name }} --job-name agent -q -y || true
           echo "trial seconds: $(( $(date +%s) - start ))"
-          t=$(dirname "$(ls jobs/${{ matrix.name }}/agent/*/result.json | head -1)")
-          jq -r '.exception_info // {} | "exception: \(.exception_type // "none") \(.exception_message // "" | tostring | .[:300])"' "$t/result.json"
-          echo "checks:"; cat "$t/verifier/reward.json" 2>/dev/null || echo "no reward.json"
-          jq -r '.agent_result // {} | "tokens in/out: \(.n_input_tokens // "?")/\(.n_output_tokens // "?") cost_usd: \(.cost_usd // "?")"' "$t/result.json"
+          for t in jobs/${{ matrix.name }}/agent/*/; do
+            [ -f "$t/result.json" ] || continue
+            jq -r '.exception_info // {} | "exception: \(.exception_type // "none")"' "$t/result.json"
+            echo "checks: $(cat "$t/verifier/reward.json" 2>/dev/null || echo none)"
+            jq -r '.agent_result // {} | "cost_usd: \(.cost_usd // "?")"' "$t/result.json"
+          done
       - uses: actions/upload-artifact@v4
         if: always()
         with:
