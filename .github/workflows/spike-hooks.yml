@@ -1,6 +1,8 @@
 name: Spike - plugin hooks under Harbor
 
-# LCR-297 experiment, not for merge.
+# LCR-297 experiment, not for merge. A/B for agent-skills PR 73:
+# the same shell-edit task with the plugin from main (before) and from the
+# PR branch (after). post_tool_use_context is the check that should flip.
 
 on:
   push:
@@ -13,66 +15,46 @@ env:
   HARBOR_VERSION: "0.28.0"
 
 jobs:
-  # Outcome task on Harbor 0.28.0, with the real lightcone plugin installed.
-  outcome:
+  ab:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { name: snae-claude-sonnet, agent: "plugin_agents:ClaudeCodePlugin", model: claude-sonnet-5-5, extra: "" }
-          - { name: snae-codex-mini, agent: "plugin_agents:CodexPlugin", model: gpt-5.4-mini, extra: "--ak dangerously_bypass_hook_trust=true" }
+        side: [before, after]
+        leg:
+          - { name: claude-haiku, agent: "plugin_agents:ClaudeCodePlugin", model: claude-haiku-5-5, extra: "" }
+          - { name: codex-nano, agent: "plugin_agents:CodexPlugin", model: gpt-5.4-nano, extra: "--ak dangerously_bypass_hook_trust=true" }
+    name: ${{ matrix.side }} / ${{ matrix.leg.name }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
-        with: { repository: LightconeResearch/agent-skills, ref: kamo/astra-hook-shell-edits, path: agent-skills }
+        with:
+          repository: LightconeResearch/agent-skills
+          ref: ${{ matrix.side == 'before' && 'main' || 'kamo/astra-hook-shell-edits' }}
+          path: agent-skills
+      - name: Which hook matcher this side ships
+        run: grep -n '"matcher"' agent-skills/plugins/astra/hooks/hooks.json
       - uses: astral-sh/setup-uv@v6
       - run: uv tool install "harbor==$HARBOR_VERSION"
-      - name: Keep the task's own lightcone-cli pin
-        run: grep '^ARG LIGHTCONE_COMMIT=' lightcone-cli/snae-build/environment/Dockerfile
-      - name: Oracle
-        if: matrix.name == 'snae-claude-sonnet'
-        run: |
-          harbor run -p lightcone-cli/snae-build -a oracle -e docker -o jobs/${{ matrix.name }} --job-name oracle -q -y || true
-          echo "RESULT oracle $(cat jobs/${{ matrix.name }}/oracle/*/verifier/reward.json 2>/dev/null || echo none)"
-      - name: Agent with the lightcone plugin
+      - name: Shell-edit task, 3 runs
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           AS_PLUGIN_SRC: ${{ github.workspace }}/agent-skills
-          AS_PLUGIN: lightcone
+          AS_PLUGIN: astra
           PYTHONPATH: ${{ github.workspace }}/spike/agents
-          CLAUDE_CODE_MAX_TURNS: "200"
         run: |
-          start=$(date +%s)
-          harbor run -p lightcone-cli/snae-build -a "${{ matrix.agent }}" -m "${{ matrix.model }}" ${{ matrix.extra }} \
-            -e docker -o jobs/${{ matrix.name }} --job-name agent -q -y || true
-          echo "harbor seconds: $(( $(date +%s) - start ))"
-          t=$(dirname "$(ls jobs/${{ matrix.name }}/agent/*/result.json | head -1)")
-          echo "RESULT ${{ matrix.name }} $(jq -c '{e: (.exception_info.exception_type // "none"), cost: .agent_result.cost_usd}' "$t/result.json") $(cat "$t/verifier/reward.json" 2>/dev/null || echo none)"
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: outcome-${{ matrix.name }}
-          path: jobs/${{ matrix.name }}
-
-  # The five smoke tasks from lightcone-evals PR 2: oracle only, on Harbor
-  # 0.28.0, with each task's own lightcone-cli pin.
-  smoke-oracle:
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v4
-        with: { ref: smoke-tasks }
-      - uses: astral-sh/setup-uv@v6
-      - run: uv tool install "harbor==$HARBOR_VERSION"
-      - name: Oracle on each task
-        run: |
-          for d in agent-skills/astra/* lightcone-cli/lc-materialize lightcone-cli/lc-wire-recipe; do
-            n=$(basename "$d")
-            harbor run -p "$d" -a oracle -e docker -o jobs --job-name "$n" -q -y > /dev/null 2>&1 || true
-            jq -r '.exception_info.exception_message // empty | tostring' jobs/$n/*/result.json 2>/dev/null | grep -i -E "error|no such|fail" | head -3
-            echo "RESULT smoke-$n $(jq -c '{e: (.exception_info.exception_type // "none")}' jobs/$n/*/result.json 2>/dev/null) $(cat jobs/$n/*/verifier/reward.json 2>/dev/null || echo none)"
-          done
-
+          harbor run -p spike/astra-hooks-shell -a "${{ matrix.leg.agent }}" -m "${{ matrix.leg.model }}" ${{ matrix.leg.extra }} -k 3 \
+            -e docker -o jobs --job-name agent -q -y || true
+          {
+            echo "### ${{ matrix.side }} / ${{ matrix.leg.name }}"
+            echo '| run | file edited | SessionStart | PostToolUse (save hook) |'
+            echo '|---|---|---|---|'
+            i=0
+            for t in jobs/agent/*/; do
+              [ -f "$t/verifier/reward.json" ] || continue
+              i=$((i+1))
+              jq -r --arg i "$i" '"| \($i) | \(.file_edited) | \(.session_start_context) | **\(.post_tool_use_context)** |"' "$t/verifier/reward.json"
+            done
+          } | tee -a "$GITHUB_STEP_SUMMARY"
