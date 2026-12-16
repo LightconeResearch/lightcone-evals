@@ -1,0 +1,4 @@
+id: baseline
+description: Baseline
+decisions:
+  example_method: option_a

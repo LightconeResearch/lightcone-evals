@@ -1,0 +1,80 @@
+name: Spike - plugin hooks under Harbor
+
+# LCR-297 experiment, not for merge. Installs the real agent-skills plugin
+# inside Harbor (spike/agents/plugin_agents.py) and records which hooks
+# reached the transcript (spike/astra-hooks/tests/test.sh).
+
+on:
+  push:
+    branches: [kamo/lcr-297-hook-spike]
+
+permissions:
+  contents: read
+
+jobs:
+  secrets:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Which keys are visible (names only)
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+        run: |
+          for v in ANTHROPIC_API_KEY OPENAI_API_KEY GEMINI_API_KEY CLAUDE_CODE_OAUTH_TOKEN; do
+            if [ -n "${!v}" ]; then echo "$v: set"; else echo "$v: missing"; fi
+          done
+      - name: OpenAI models this key can use (ids only)
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: |
+          [ -n "$OPENAI_API_KEY" ] || exit 0
+          curl -fsS https://api.openai.com/v1/models -H "Authorization: Bearer $OPENAI_API_KEY" \
+            | jq -r '.data[].id' | grep -E '^(gpt|o[0-9]|codex)' | sort
+
+  leg:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: claude-haiku, agent: "plugin_agents:ClaudeCodePlugin", model: claude-haiku-5-5, extra: "" }
+          - { name: codex-mini, agent: "plugin_agents:CodexPlugin", model: gpt-5.5-mini, extra: "--ak dangerously_bypass_hook_trust=true" }
+          - { name: codex, agent: "plugin_agents:CodexPlugin", model: gpt-5.5, extra: "--ak dangerously_bypass_hook_trust=true" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: LightconeResearch/agent-skills
+          ref: main
+          path: agent-skills
+      - uses: astral-sh/setup-uv@v6
+      - run: uv tool install "harbor==0.28.0"
+      - name: Oracle (no model, no plugin) - hook checks must be 0
+        if: matrix.name == 'claude-haiku'
+        run: |
+          harbor run -p spike/astra-hooks -a oracle -e docker -o jobs/${{ matrix.name }} --job-name oracle -q -y
+          find jobs/${{ matrix.name }}/oracle -name reward.json -exec cat {} \;
+      - name: Agent with the real plugin
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          AS_PLUGIN_SRC: ${{ github.workspace }}/agent-skills
+          AS_PLUGIN: astra
+          PYTHONPATH: ${{ github.workspace }}/spike/agents
+        run: |
+          start=$(date +%s)
+          harbor run -p spike/astra-hooks -a "${{ matrix.agent }}" -m "${{ matrix.model }}" ${{ matrix.extra }} \
+            -e docker -o jobs/${{ matrix.name }} --job-name agent -q -y || true
+          echo "trial seconds: $(( $(date +%s) - start ))"
+          t=$(dirname "$(ls jobs/${{ matrix.name }}/agent/*/result.json | head -1)")
+          jq -r '.exception_info // {} | "exception: \(.exception_type // "none") \(.exception_message // "" | tostring | .[:300])"' "$t/result.json"
+          echo "checks:"; cat "$t/verifier/reward.json" 2>/dev/null || echo "no reward.json"
+          jq -r '.agent_result // {} | "tokens in/out: \(.n_input_tokens // "?")/\(.n_output_tokens // "?") cost_usd: \(.cost_usd // "?")"' "$t/result.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: spike-${{ matrix.name }}
+          path: jobs/${{ matrix.name }}
