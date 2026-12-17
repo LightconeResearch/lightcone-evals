@@ -21,17 +21,20 @@ RUN mkdir -p /opt/e2e-bin /opt/hook-test /opt/uv-cache /opt/uv-python /hook-tmp 
 
 COPY stubs/ /opt/e2e-bin/
 COPY project/ /app/
-COPY project/ /opt/hook-test/pristine/
 COPY setup.sh /opt/hook-test/setup.sh
 
 # Setup runs once, before any session (e2e-hooks.mjs does the same). Stub
-# calls made by setup do not count, so the log starts empty after it.
+# calls made by setup do not count, so the log starts empty after it. The
+# pristine copy is made after setup, so a setup change to the edited file
+# cannot count as an agent edit.
 RUN cd /app && sh -e /opt/hook-test/setup.sh \
+    && cp -a /app /opt/hook-test/pristine \
     && : > /opt/hook-test/stub-invocations.log
 
 RUN git -C /app init -q && git -C /app add -A \
     && git -C /app -c user.name=e2e -c user.email=e2e@example.invalid commit -q -m seed \
-    && chmod -R a+rwX /app /opt/uv-cache /opt/uv-python /opt/e2e-bin /opt/hook-test \
+    && chmod -R a+rwX /app /opt/uv-cache /opt/uv-python /opt/e2e-bin \
+    && chmod a+rw /opt/hook-test/stub-invocations.log \
     && git config --system --add safe.directory '*'
 
 COPY hook-test.json /opt/hook-test/agent.json

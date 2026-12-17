@@ -25,7 +25,10 @@ concurrency:
 jobs:
   hooks:
     uses: ./.github/workflows/hooks.yml
-    secrets: inherit
+    secrets:
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
     with:
       tasks_ref: ${{ github.event.pull_request.head.sha || github.sha }}
       skills_ref: ${{ inputs.skills_ref || 'main' }}

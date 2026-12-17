@@ -21,7 +21,10 @@ name: Hook checks
 #   jobs:
 #     hooks:
 #       uses: LightconeResearch/lightcone-evals/.github/workflows/hooks.yml@main
-#       secrets: inherit
+#       secrets:
+#         ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+#         CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+#         OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
 #       with:
 #         skills_ref: ${{ github.event.pull_request.head.sha || github.sha }}
 #
@@ -39,6 +42,11 @@ on:
         default: >-
           [{"name": "claude-code", "harness": "claude", "model": "claude-haiku-5-5"},
            {"name": "codex", "harness": "codex", "model": "gpt-5.4-mini"}]
+    # Only the model credentials. A caller passes these and no other secret.
+    secrets:
+      ANTHROPIC_API_KEY: { required: false }
+      CLAUDE_CODE_OAUTH_TOKEN: { required: false }
+      OPENAI_API_KEY: { required: false }
 
 permissions:
   contents: read
