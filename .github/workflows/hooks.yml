@@ -1,0 +1,107 @@
+name: Hook checks
+
+# Live hook checks for the agent-skills plugins, on Harbor (LCR-298). Each leg
+# is one harness: a Harbor agent class installs the real plugin the way a user
+# does (marketplace add + plugin install), runs one real session per test of
+# every agent-skills hook spec (tests/<plugin>.yaml), and the generic
+# hook-task verifier reports one named check per piece of evidence:
+# file_edited, session_start_context, post_tool_use_context, degraded_marker,
+# tmp_state. See agent-skills/README.md in this repository.
+#
+# agent-skills calls this on its PRs and on main, with its own commit and its
+# own secrets:
+#
+#   on:
+#     pull_request:
+#     push:
+#       branches: [main]
+#     workflow_dispatch:
+#   permissions:
+#     contents: read
+#   jobs:
+#     hooks:
+#       uses: LightconeResearch/lightcone-evals/.github/workflows/hooks.yml@main
+#       secrets: inherit
+#       with:
+#         skills_ref: ${{ github.event.pull_request.head.sha || github.sha }}
+#
+# A leg is {name, harness, model}. The claude leg needs ANTHROPIC_API_KEY or
+# CLAUDE_CODE_OAUTH_TOKEN, the codex leg OPENAI_API_KEY. A missing secret
+# FAILS the leg: a forgotten key must not silently green the check.
+
+on:
+  workflow_call:
+    inputs:
+      skills_ref: { type: string, default: main }
+      tasks_ref: { type: string, default: main }
+      legs:
+        type: string
+        default: >-
+          [{"name": "claude-code", "harness": "claude", "model": "claude-haiku-5-5"},
+           {"name": "codex", "harness": "codex", "model": "gpt-5.4-mini"}]
+
+permissions:
+  contents: read
+
+env:
+  HARBOR_VERSION: "0.28.0"
+  PYYAML_VERSION: "6.0.2"
+
+jobs:
+  legs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(inputs.legs) }}
+    name: ${{ matrix.name }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: LightconeResearch/lightcone-evals
+          ref: ${{ inputs.tasks_ref }}
+          path: evals
+      - uses: actions/checkout@v4
+        with:
+          repository: LightconeResearch/agent-skills
+          ref: ${{ inputs.skills_ref }}
+          path: agent-skills
+      # resolve_spec.mjs reads the pins through agent-skills' own lib.mjs.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: astral-sh/setup-uv@v6
+      - run: uv tool install "harbor==$HARBOR_VERSION"
+
+      - name: Run the hook checks
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          HARNESS: ${{ matrix.harness }}
+          MODEL: ${{ matrix.model }}
+        run: |
+          case "$HARNESS" in
+            claude)
+              unset OPENAI_API_KEY
+              [ -n "$ANTHROPIC_API_KEY$CLAUDE_CODE_OAUTH_TOKEN" ] \
+                || { echo "::error::The claude leg needs ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN"; exit 1; } ;;
+            codex)
+              unset ANTHROPIC_API_KEY CLAUDE_CODE_OAUTH_TOKEN
+              [ -n "$OPENAI_API_KEY" ] \
+                || { echo "::error::The codex leg needs OPENAI_API_KEY"; exit 1; } ;;
+          esac
+          {
+            echo "agent-skills: \`$(git -C agent-skills rev-parse HEAD)\`, lightcone-evals: \`$(git -C evals rev-parse HEAD)\`, Harbor $HARBOR_VERSION"
+            echo
+          } >> "$GITHUB_STEP_SUMMARY"
+          uv run --no-project --with "pyyaml==$PYYAML_VERSION" python evals/agent-skills/run_hooks.py \
+            --agent-skills agent-skills --harness "$HARNESS" --model "$MODEL" --out "jobs/${{ matrix.name }}"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: hooks-${{ matrix.name }}
+          path: jobs/${{ matrix.name }}
+          if-no-files-found: ignore

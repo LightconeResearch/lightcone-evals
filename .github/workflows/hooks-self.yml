@@ -1,0 +1,31 @@
+name: Hook checks self-test
+
+# A change to the hook runner, its agent classes, its task template or the
+# hooks workflow runs the hook checks on its own PR, against agent-skills main.
+
+on:
+  pull_request:
+    paths: [".github/workflows/hooks*.yml", "agent-skills/**"]
+  push:
+    branches: [main]
+    paths: [".github/workflows/hooks*.yml", "agent-skills/**"]
+  workflow_dispatch:
+    inputs:
+      skills_ref:
+        description: agent-skills branch, tag or commit to test
+        default: main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hooks-self-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  hooks:
+    uses: ./.github/workflows/hooks.yml
+    secrets: inherit
+    with:
+      tasks_ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      skills_ref: ${{ inputs.skills_ref || 'main' }}

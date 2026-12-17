@@ -1,0 +1,42 @@
+# Generic image for one hook-spec test. run_hooks.py fills the build context:
+#   project/        the spec's fixture files, copied to /app
+#   stubs/          the spec's PATH stubs (may hold only .keep)
+#   setup.sh        the spec's setup commands, run once in /app
+#   hook-test.json  what the agent class needs: plugin, allow_shell, edits_file
+FROM python:3.12-slim
+
+# Shared uv cache and Python dir, so root (build) and the agent user see the
+# same warmed toolchain. $E2E_BIN comes first on PATH, as in e2e-hooks.mjs:
+# a setup command that installs a CLI aims it there.
+ENV DEBIAN_FRONTEND=noninteractive \
+    UV_CACHE_DIR=/opt/uv-cache \
+    UV_PYTHON_INSTALL_DIR=/opt/uv-python \
+    E2E_BIN=/opt/e2e-bin
+ENV PATH=/opt/e2e-bin:$PATH
+
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates git curl procps \
+    && rm -rf /var/lib/apt/lists/*
+RUN python -m pip install --no-cache-dir uv==0.12.13
+RUN mkdir -p /opt/e2e-bin /opt/hook-test /opt/uv-cache /opt/uv-python /hook-tmp && chmod 1777 /hook-tmp
+
+COPY stubs/ /opt/e2e-bin/
+COPY project/ /app/
+COPY project/ /opt/hook-test/pristine/
+COPY setup.sh /opt/hook-test/setup.sh
+
+# Setup runs once, before any session (e2e-hooks.mjs does the same). Stub
+# calls made by setup do not count, so the log starts empty after it.
+RUN cd /app && sh -e /opt/hook-test/setup.sh \
+    && : > /opt/hook-test/stub-invocations.log
+
+RUN git -C /app init -q && git -C /app add -A \
+    && git -C /app -c user.name=e2e -c user.email=e2e@example.invalid commit -q -m seed \
+    && chmod -R a+rwX /app /opt/uv-cache /opt/uv-python /opt/e2e-bin /opt/hook-test \
+    && git config --system --add safe.directory '*'
+
+COPY hook-test.json /opt/hook-test/agent.json
+
+# Each trial is its own container, so this TMPDIR belongs to one session and
+# its hooks. Set last, so build steps do not leave files in it.
+ENV TMPDIR=/hook-tmp
+WORKDIR /app
