@@ -71,7 +71,7 @@ jobs:
       fail-fast: false
       matrix:
         include: >-
-          ${{ fromJSON(inputs.legs != '' && inputs.legs || '[{"name": "claude-code", "harness": "claude", "model": "claude-haiku-5-5"}, {"name": "codex", "harness": "codex", "model": "gpt-5.4-mini"}]') }}
+          ${{ fromJSON(inputs.legs != '' && inputs.legs || '[{"name": "claude-code", "harness": "claude", "model": "claude-haiku-5-5"}, {"name": "codex", "harness": "codex", "model": "gpt-6-luna"}]') }}
     name: ${{ matrix.name }}
     steps:
       - uses: actions/checkout@v4
