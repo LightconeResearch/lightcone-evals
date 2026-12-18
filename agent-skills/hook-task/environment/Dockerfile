@@ -31,8 +31,13 @@ RUN cd /app && sh -e /opt/hook-test/setup.sh \
     && cp -a /app /opt/hook-test/pristine \
     && : > /opt/hook-test/stub-invocations.log
 
-RUN git -C /app init -q && git -C /app add -A \
-    && git -C /app -c user.name=e2e -c user.email=e2e@example.invalid commit -q -m seed \
+# The project is a git repository with one commit, unless setup already made
+# it one (tests/lightcone-upgrade.yaml commits its own fixture): a second
+# seed commit would then have nothing to commit and fail the build.
+RUN if [ ! -e /app/.git ]; then \
+        git -C /app init -q && git -C /app add -A \
+        && git -C /app -c user.name=e2e -c user.email=e2e@example.invalid commit -q -m seed; \
+    fi \
     && chmod -R a+rwX /app /opt/uv-cache /opt/uv-python /opt/e2e-bin \
     && chmod a+rw /opt/hook-test/stub-invocations.log \
     && git config --system --add safe.directory '*'
