@@ -205,6 +205,25 @@ def render_task(spec: dict, test: dict, dest: Path, kind: str) -> str:
     return name
 
 
+def short_error(message: str, head: int = 200, tail: int = 300) -> str:
+    """Cut a trial's exception message to its start and, for a failed agent
+    command, the end of the command's stderr.
+
+    Harbor words a failed command as "Command failed (exit N): <command>",
+    then its stdout, then "stderr: <stderr>". The cause (for example agy's
+    AGY_ERROR line) is at the end of the stderr, so a plain head cut hides it.
+    """
+    first, sep, stderr = message.partition("\nstderr: ")
+    text = first.splitlines()[0][:head] if first else ""
+    if not sep:
+        return message[: head + tail]
+    stderr = stderr.strip()
+    if stderr:
+        # One line, so the cause stays inside its list item in the summary.
+        text += f" ... stderr ends: {' '.join(stderr[-tail:].split())}"
+    return text
+
+
 def read_trials(job_dir: Path) -> list[dict]:
     trials = []
     for result_path in sorted(job_dir.glob("*/result.json")):
@@ -225,7 +244,7 @@ def read_trials(job_dir: Path) -> list[dict]:
                 "passed": rewards.get("reward") == 1 and not error,
                 "problems": details.get("problems", []),
                 "inconclusive": details.get("inconclusive", False),
-                "error": f"{error['exception_type']}: {error['exception_message'][:300]}" if error else None,
+                "error": f"{error['exception_type']}: {short_error(error['exception_message'])}" if error else None,
                 "cost_usd": agent.get("cost_usd"),
             }
         )
