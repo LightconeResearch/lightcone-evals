@@ -96,6 +96,32 @@ def skills_loaded() -> tuple[dict[str, str], str | None]:
     return found, None
 
 
+def last_calls(limit: int = 4, width: int = 160) -> list[str]:
+    """The agent's last tool calls, each with the end of its output.
+
+    A missing stub call alone does not say why the command never reached the
+    stub; this puts what the agent did into the CI log, where the job's
+    artifacts may be out of reach.
+    """
+    try:
+        steps = json.loads(TRAJECTORY.read_text()).get("steps") or []
+    except (OSError, ValueError) as exc:
+        return [f"no readable trajectory: {exc}"]
+    outputs: dict[str, str] = {}
+    calls = []
+    for step in steps:
+        for result in (step.get("observation") or {}).get("results") or []:
+            if result.get("source_call_id"):
+                outputs[result["source_call_id"]] = as_text(result.get("content"))
+        calls += step.get("tool_calls") or []
+    lines = []
+    for call in calls[-limit:]:
+        args = json.dumps(call.get("arguments"))
+        output = " ".join(outputs.get(call.get("tool_call_id") or "", "").split())
+        lines.append(f"{call.get('function_name')} {args[:width]} -> {output[-width:] or '(no output)'}")
+    return lines or ["no tool calls"]
+
+
 def main() -> None:
     LOGS.mkdir(parents=True, exist_ok=True)
     text = trace()
@@ -147,7 +173,10 @@ def main() -> None:
         called = any(CHECK["expect_stub_call"] in line for line in lines)
         checks["stub_call"] = int(called)
         if not called:
-            problems.append(f"no {CHECK['expect_stub_call']!r} stub call")
+            problems.append(
+                f"no {CHECK['expect_stub_call']!r} stub call; stub calls: {lines or 'none'}; "
+                f"last tool calls: {last_calls()}"
+            )
 
     skills: dict[str, str] = {}
     want_skill = CHECK.get("expect_skill")
