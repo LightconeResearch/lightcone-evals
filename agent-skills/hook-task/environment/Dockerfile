@@ -2,7 +2,8 @@
 #   project/        the spec's fixture files, copied to /app
 #   stubs/          the spec's PATH stubs (may hold only .keep)
 #   setup.sh        the spec's setup commands, run once in /app
-#   hook-test.json  what the agent class needs: plugin, kind, allow_shell, edits_file
+#   hook-test.json  what the agent class needs: plugin, kind, allow_shell,
+#                   runs_commands, edits_file
 FROM python:3.12-slim
 
 # Shared uv cache and Python dir, so root (build) and the agent user see the

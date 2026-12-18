@@ -98,8 +98,13 @@ class ClaudeCodePlugin(PluginAgentMixin, ClaudeCode):
         e2e-hooks runs Claude with acceptEdits, so a test without allow_shell
         cannot use Bash; Harbor runs bypassPermissions, so Bash is denied
         here instead. allow_shell: the edit must go through Bash, so the
-        file-editing tools are denied.
+        file-editing tools are denied. runs_commands: e2e-hooks gives the
+        session bypassPermissions and 10 turns, so no tool is denied.
         """
+        if test.get("runs_commands"):
+            if self.options.max_turns is None:
+                self.options.max_turns = 10
+            return
         if test.get("allow_shell"):
             self.options.allowed_tools = "Bash"
             self.options.disallowed_tools = "Edit,Write,MultiEdit,NotebookEdit"

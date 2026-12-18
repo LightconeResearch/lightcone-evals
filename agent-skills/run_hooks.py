@@ -15,6 +15,8 @@ What it keeps from agent-skills scripts/e2e-hooks.mjs:
   agent-skills' own lib.mjs);
 - the evidence: expect_context, forbid_context, edits_file,
   expect_tmp_file / forbid_tmp_file, expect_stub_call;
+- runs_commands: the session may run shell commands (a skill's script),
+  with e2e-hooks' 10-turn budget;
 - `attempts`: a failed test runs again, up to its attempts, because sessions
   are stochastic; real dispatch breakage fails every attempt anyway.
 
@@ -158,6 +160,7 @@ def render_task(spec: dict, test: dict, dest: Path, kind: str) -> str:
                 "test": test["name"],
                 "kind": kind,
                 "allow_shell": bool(test.get("allow_shell")),
+                "runs_commands": bool(test.get("runs_commands")),
                 "edits_file": test.get("edits_file"),
             },
             indent=2,
