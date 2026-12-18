@@ -19,6 +19,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
     && rm -rf /var/lib/apt/lists/*
 RUN python -m pip install --no-cache-dir uv==0.12.13
 RUN mkdir -p /opt/e2e-bin /opt/hook-test /opt/uv-cache /opt/uv-python /hook-tmp && chmod 1777 /hook-tmp
+# A login shell resets PATH: Debian's /etc/profile sets its own. Codex runs
+# the agent's commands through one, so without this the stubs are not on
+# PATH for those commands while hooks (run from Codex itself) still find them.
+RUN printf '%s\n' 'case ":$PATH:" in *":/opt/e2e-bin:"*) ;; *) PATH="/opt/e2e-bin:$PATH"; export PATH ;; esac' \
+        > /etc/profile.d/e2e-bin.sh
 
 COPY stubs/ /opt/e2e-bin/
 COPY project/ /app/
