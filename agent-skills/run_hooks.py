@@ -204,21 +204,25 @@ def render_task(spec: dict, test: dict, dest: Path, kind: str) -> str:
 
 
 def short_error(message: str, head: int = 200, tail: int = 300) -> str:
-    """Cut a trial's exception message to its start and, for a failed agent
-    command, the end of the command's stderr.
+    """Cut a trial's exception message to its start and the end of the failed
+    command's output.
 
     Harbor words a failed command as "Command failed (exit N): <command>",
-    then its stdout, then "stderr: <stderr>". The cause (for example agy's
-    AGY_ERROR line) is at the end of the stderr, so a plain head cut hides it.
+    then "stdout: <stdout>", then "stderr: <stderr>", and writes "None" for an
+    empty stream. The cause (for example agy's AGY_ERROR line or a rate-limit
+    record) is at the end of whichever stream holds it, so a plain head cut
+    hides it. Prefer the stderr tail, else the stdout tail, on one line so it
+    stays inside its list item in the summary.
     """
-    first, sep, stderr = message.partition("\nstderr: ")
-    text = first.splitlines()[0][:head] if first else ""
+    first, sep, rest = message.partition("\nstdout: ")
     if not sep:
         return message[: head + tail]
-    stderr = stderr.strip()
-    if stderr:
-        # One line, so the cause stays inside its list item in the summary.
-        text += f" ... stderr ends: {' '.join(stderr[-tail:].split())}"
+    stdout, _, stderr = rest.partition("\nstderr: ")
+    text = first.splitlines()[0][:head] if first else ""
+    for name, stream in (("stderr", stderr), ("stdout", stdout)):
+        stream = stream.strip()
+        if stream and stream != "None":
+            return f"{text} ... {name} ends: {' '.join(stream[-tail:].split())}"
     return text
 
 
