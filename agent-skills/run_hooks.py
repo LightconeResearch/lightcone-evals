@@ -85,7 +85,9 @@ def load_spec(agent_skills: Path, path: Path, kind: str) -> dict:
         if kind == "hooks":
             if not test.get("event"):
                 sys.exit(f"{path}: test `{name}` has no `event`")
-            if test.get("expect_skill") or test.get("forbid_skill"):
+            # The key, not its value: an empty skill field in a hook test is
+            # still a check the verifier would skip.
+            if "expect_skill" in test or "forbid_skill" in test:
                 sys.exit(f"{path}: test `{name}` is a hook test — skill fields belong in tests/skills/<plugin>.yaml")
             if not test.get("expect_context") and not test.get("expect_stub_call"):
                 sys.exit(f"{path}: test `{name}` asserts nothing — set expect_context and/or expect_stub_call")
