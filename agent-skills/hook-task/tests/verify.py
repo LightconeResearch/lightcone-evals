@@ -120,25 +120,38 @@ def last_calls(limit: int = 4, width: int = 160) -> list[str]:
     ] or ["no tool calls"]
 
 
-def skill_offered(name: str) -> str:
-    """Whether the skill's SKILL.md path is in a system or user message.
+def skill_offered(name: str, width: int = 200) -> str:
+    """The rows of the agent's skill list that name the skill.
 
-    Codex lists its installed skills, with their paths, in a developer
-    message. "no" there means the agent was not told about the skill, which
-    is a setup fault, not a trigger miss. Claude Code offers skills in its
-    tool list, which the trajectory does not record, so "no" there says
-    nothing.
+    Codex puts its skill list in a developer message, under "## Skills"
+    inside <skills_instructions>. Each row starts with "- "; a plugin with
+    several skills is one row that names them after "|". "not in the skill
+    list" means the agent was never offered the skill: a setup fault, not a
+    trigger miss. Claude Code offers skills in its tool list, which the
+    trajectory does not record, so "no skill list" there says nothing.
     """
     steps, problem = read_steps()
     if problem:
         return "unknown"
-    needle = f"skills/{name}/SKILL.md"
-    context = (
-        as_text(step.get("message"))
-        for step in steps
-        if step.get("source") in ("system", "user")
-    )
-    return "yes" if any(needle in text for text in context) else "no"
+    lists = [
+        text[text.index("## Skills"):].split("</skills_instructions>", 1)[0]
+        for text in (
+            as_text(step.get("message"))
+            for step in steps
+            if step.get("source") in ("system", "user")
+        )
+        if "## Skills" in text
+    ]
+    if not lists:
+        return "no skill list in context"
+    word = re.compile(rf"(?<![A-Za-z0-9_-]){re.escape(name)}(?![A-Za-z0-9_-])")
+    rows = [
+        line[:width]
+        for text in lists
+        for line in text.splitlines()
+        if line.startswith("- ") and word.search(line)
+    ]
+    return f"listed: {rows}" if rows else "not in the skill list"
 
 
 def summarize(lines: list[str], keep: int = 5, width: int = 120) -> str:
@@ -218,7 +231,7 @@ def main() -> None:
             if want_skill not in skills:
                 problems.append(
                     f"skill {want_skill!r} not loaded (loaded: {sorted(skills) or 'none'}; "
-                    f"SKILL.md path in context: {skill_offered(want_skill)}); "
+                    f"skill list: {skill_offered(want_skill)}); "
                     f"last tool calls: {last_calls()}"
                 )
         loaded_forbidden = [name for name in forbid_skills if name in skills]
