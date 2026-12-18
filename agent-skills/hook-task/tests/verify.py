@@ -61,6 +61,13 @@ def as_text(content) -> str:
     return content if isinstance(content, str) else json.dumps(content)
 
 
+def read_steps() -> tuple[list[dict], str | None]:
+    try:
+        return json.loads(TRAJECTORY.read_text()).get("steps") or [], None
+    except (OSError, ValueError) as exc:
+        return [], f"no readable trajectory at {TRAJECTORY}: {exc}"
+
+
 def skills_loaded() -> tuple[dict[str, str], str | None]:
     """Each skill the agent loaded, mapped to the tool call that loaded it.
 
@@ -72,10 +79,9 @@ def skills_loaded() -> tuple[dict[str, str], str | None]:
     Returns (skills, problem): problem is set when there is no trajectory to
     read, so a missing trace never passes.
     """
-    try:
-        steps = json.loads(TRAJECTORY.read_text()).get("steps") or []
-    except (OSError, ValueError) as exc:
-        return {}, f"no readable trajectory at {TRAJECTORY}: {exc}"
+    steps, problem = read_steps()
+    if problem:
+        return {}, problem
     outputs: dict[str, str] = {}
     for step in steps:
         for result in (step.get("observation") or {}).get("results") or []:
@@ -97,29 +103,51 @@ def skills_loaded() -> tuple[dict[str, str], str | None]:
 
 
 def last_calls(limit: int = 4, width: int = 160) -> list[str]:
-    """The agent's last tool calls, each with the end of its output.
+    """The agent's last tool calls: the tool name and the start of its input.
 
-    A missing stub call alone does not say why the command never reached the
-    stub; this puts what the agent did into the CI log, where the job's
-    artifacts may be out of reach.
+    A missing stub call or skill load alone does not say what the agent did
+    instead; this puts it into the CI log, where the job's artifacts may be
+    out of reach. Tool output stays out: it can hold file contents, and the
+    log is public. The full trajectory is in the job's artifacts.
     """
-    try:
-        steps = json.loads(TRAJECTORY.read_text()).get("steps") or []
-    except (OSError, ValueError) as exc:
-        return [f"no readable trajectory: {exc}"]
-    outputs: dict[str, str] = {}
-    calls = []
-    for step in steps:
-        for result in (step.get("observation") or {}).get("results") or []:
-            if result.get("source_call_id"):
-                outputs[result["source_call_id"]] = as_text(result.get("content"))
-        calls += step.get("tool_calls") or []
-    lines = []
-    for call in calls[-limit:]:
-        args = json.dumps(call.get("arguments"))
-        output = " ".join(outputs.get(call.get("tool_call_id") or "", "").split())
-        lines.append(f"{call.get('function_name')} {args[:width]} -> {output[-width:] or '(no output)'}")
-    return lines or ["no tool calls"]
+    steps, problem = read_steps()
+    if problem:
+        return [problem]
+    calls = [call for step in steps for call in step.get("tool_calls") or []]
+    return [
+        f"{call.get('function_name')} {json.dumps(call.get('arguments'))[:width]}"
+        for call in calls[-limit:]
+    ] or ["no tool calls"]
+
+
+def skill_offered(name: str) -> str:
+    """Whether the skill's SKILL.md path is in a system or user message.
+
+    Codex lists its installed skills, with their paths, in a developer
+    message. "no" there means the agent was not told about the skill, which
+    is a setup fault, not a trigger miss. Claude Code offers skills in its
+    tool list, which the trajectory does not record, so "no" there says
+    nothing.
+    """
+    steps, problem = read_steps()
+    if problem:
+        return "unknown"
+    needle = f"skills/{name}/SKILL.md"
+    context = (
+        as_text(step.get("message"))
+        for step in steps
+        if step.get("source") in ("system", "user")
+    )
+    return "yes" if any(needle in text for text in context) else "no"
+
+
+def summarize(lines: list[str], keep: int = 5, width: int = 120) -> str:
+    """At most `keep` lines, each cut to `width` characters, and the count."""
+    if not lines:
+        return "none"
+    shown = [line[:width] for line in lines[:keep]]
+    more = f" (+{len(lines) - keep} more)" if len(lines) > keep else ""
+    return f"{len(lines)}: {shown}{more}"
 
 
 def main() -> None:
@@ -174,7 +202,7 @@ def main() -> None:
         checks["stub_call"] = int(called)
         if not called:
             problems.append(
-                f"no {CHECK['expect_stub_call']!r} stub call; stub calls: {lines or 'none'}; "
+                f"no {CHECK['expect_stub_call']!r} stub call; stub calls: {summarize(lines)}; "
                 f"last tool calls: {last_calls()}"
             )
 
@@ -188,7 +216,11 @@ def main() -> None:
         if want_skill:
             checks["skill_loaded"] = int(want_skill in skills)
             if want_skill not in skills:
-                problems.append(f"skill {want_skill!r} not loaded (loaded: {sorted(skills) or 'none'})")
+                problems.append(
+                    f"skill {want_skill!r} not loaded (loaded: {sorted(skills) or 'none'}; "
+                    f"SKILL.md path in context: {skill_offered(want_skill)}); "
+                    f"last tool calls: {last_calls()}"
+                )
         loaded_forbidden = [name for name in forbid_skills if name in skills]
         checks["forbidden_skill"] = int(bool(loaded_forbidden))
         if loaded_forbidden:
