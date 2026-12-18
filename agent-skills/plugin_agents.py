@@ -152,4 +152,6 @@ class CodexPlugin(PluginAgentMixin, Codex):
                 "source": REMOTE_SRC,
             }
             config.setdefault("plugins", {})[f"{self.plugin}@{MARKET}"] = {"enabled": True}
+            # Probe only: show skill descriptions in Codex's skill list.
+            config.setdefault("features", {})["omit_skill_descriptions"] = False
         return config
