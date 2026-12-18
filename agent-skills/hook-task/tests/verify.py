@@ -237,7 +237,10 @@ def main() -> None:
         loaded_forbidden = [name for name in forbid_skills if name in skills]
         checks["forbidden_skill"] = int(bool(loaded_forbidden))
         if loaded_forbidden:
-            problems.append(f"forbidden skill(s) {loaded_forbidden!r} loaded")
+            problems.append(
+                f"forbidden skill(s) {loaded_forbidden!r} loaded by: "
+                f"{[skills[name][:160] for name in loaded_forbidden]}"
+            )
 
     passed = not problems
     reward = {"reward": int(passed), **checks}
