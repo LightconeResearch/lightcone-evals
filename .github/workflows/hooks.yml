@@ -37,19 +37,18 @@ name: Hook checks
 # An antigravity leg is opt-in, not in the default legs: it needs
 # GEMINI_API_KEY (the org has none yet) and plugins built with an Antigravity
 # manifest (agent-skills PR 64). A caller turns it on with both, passing
-# GEMINI_API_KEY and adding to `legs`:
-#   {"name": "antigravity", "harness": "antigravity", "model": "gemini-3-flash"}
+# GEMINI_API_KEY and adding to `legs` (hooks-self takes `legs` as a dispatch
+# input; the model name comes from Harbor's Antigravity price table):
+#   {"name": "antigravity", "harness": "antigravity", "model": "gemini-3.5-flash"}
 
 on:
   workflow_call:
     inputs:
       skills_ref: { type: string, default: main }
       tasks_ref: { type: string, default: main }
-      legs:
-        type: string
-        default: >-
-          [{"name": "claude-code", "harness": "claude", "model": "claude-haiku-5-5"},
-           {"name": "codex", "harness": "codex", "model": "gpt-5.4-mini"}]
+      # Empty means the default legs, set in the matrix below. A caller
+      # that forwards an optional input of its own can then pass it as is.
+      legs: { type: string, default: "" }
     # Only the model credentials. A caller passes these and no other secret.
     secrets:
       ANTHROPIC_API_KEY: { required: false }
@@ -71,7 +70,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(inputs.legs) }}
+        include: >-
+          ${{ fromJSON(inputs.legs != '' && inputs.legs || '[{"name": "claude-code", "harness": "claude", "model": "claude-haiku-5-5"}, {"name": "codex", "harness": "codex", "model": "gpt-5.4-mini"}]') }}
     name: ${{ matrix.name }}
     steps:
       - uses: actions/checkout@v4
