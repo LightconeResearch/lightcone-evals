@@ -99,9 +99,9 @@ def skills_loaded() -> tuple[dict[str, str], str | None]:
 def last_calls(limit: int = 4, width: int = 160) -> list[str]:
     """The agent's last tool calls, each with the end of its output.
 
-    A missing stub call alone does not say why the command never reached the
-    stub; this puts what the agent did into the CI log, where the job's
-    artifacts may be out of reach.
+    A missing stub call or skill load alone does not say what the agent did
+    instead; this puts it into the CI log, where the job's artifacts may be
+    out of reach.
     """
     try:
         steps = json.loads(TRAJECTORY.read_text()).get("steps") or []
@@ -188,7 +188,10 @@ def main() -> None:
         if want_skill:
             checks["skill_loaded"] = int(want_skill in skills)
             if want_skill not in skills:
-                problems.append(f"skill {want_skill!r} not loaded (loaded: {sorted(skills) or 'none'})")
+                problems.append(
+                    f"skill {want_skill!r} not loaded (loaded: {sorted(skills) or 'none'}); "
+                    f"last tool calls: {last_calls()}"
+                )
         loaded_forbidden = [name for name in forbid_skills if name in skills]
         checks["forbidden_skill"] = int(bool(loaded_forbidden))
         if loaded_forbidden:
