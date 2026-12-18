@@ -41,6 +41,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import yaml
@@ -53,6 +54,11 @@ HARNESSES = {
     # documented switch for automation (e2e-hooks.mjs uses it too).
     "codex": {"agent": "plugin_agents:CodexPlugin", "kwargs": ["dangerously_bypass_hook_trust=true"]},
 }
+# A round in which Harbor fails and records no trial did not start: its
+# preflight gives `docker info` 10 s, and a busy runner can miss that. Such a
+# round runs again, up to this many starts in a row, without using up a try.
+HARBOR_STARTS = 3
+HARBOR_RESTART_DELAY_S = 15
 # Columns of the report, in this order, when any test has them.
 CHECKS = [
     "file_edited",
@@ -212,8 +218,8 @@ def read_trials(job_dir: Path) -> list[dict]:
     return trials
 
 
-def run_round(args, round_no: int, tasks: dict[str, Path]) -> list[dict]:
-    """Run the given tasks once each, as one Harbor job."""
+def run_round(args, round_no: int, tasks: dict[str, Path]) -> tuple[list[dict], int]:
+    """Run the given tasks once each, as one Harbor job. Return its trials and Harbor's exit status."""
     dataset = args.out / "rounds" / f"r{round_no}"
     if dataset.exists():
         shutil.rmtree(dataset)
@@ -243,10 +249,11 @@ def run_round(args, round_no: int, tasks: dict[str, Path]) -> list[dict]:
     }
     print(f"::group::{args.harness} round {round_no}: {len(tasks)} task(s)", flush=True)
     print(" ".join(cmd), flush=True)
-    # Harbor's own exit status says nothing about the checks; the trials do.
-    subprocess.run(cmd, env=env)
+    # Harbor's exit status says nothing about the checks; the trials do. It
+    # only tells a round that did not start from one that ran.
+    status = subprocess.run(cmd, env=env).returncode
     print("::endgroup::", flush=True)
-    return read_trials(args.out / "jobs" / job)
+    return read_trials(args.out / "jobs" / job), status
 
 
 def heading(tests: list[dict]) -> str:
@@ -362,6 +369,7 @@ def main() -> None:
 
     results: dict[str, list[dict]] = {t["task"]: [] for t in tests}
     round_no = 0
+    failed_starts = 0
     while True:
         pending = {
             t["task"]: t["dir"]
@@ -371,7 +379,16 @@ def main() -> None:
         if not pending:
             break
         round_no += 1
-        trials = run_round(args, round_no, pending)
+        trials, status = run_round(args, round_no, pending)
+        if not trials and status != 0:
+            failed_starts += 1
+            if failed_starts < HARBOR_STARTS:
+                print(f"::warning::Harbor exited {status} with no trial in round {round_no}; "
+                      f"starting the round again in {HARBOR_RESTART_DELAY_S} s", flush=True)
+                time.sleep(HARBOR_RESTART_DELAY_S)
+                continue
+        else:
+            failed_starts = 0
         # Harbor may report the name with or without the "agent-skills/" prefix.
         by_short = {name.split("/", 1)[-1]: name for name in pending}
         seen = set()
@@ -381,10 +398,11 @@ def main() -> None:
                 results[trial["task"]].append(trial)
                 seen.add(trial["task"])
         # A task Harbor never ran still uses up a try, so the loop ends.
+        error = "Harbor recorded no trial" if status == 0 else f"Harbor exited {status} and recorded no trial"
         for task in set(pending) - seen:
             results[task].append(
                 {"task": task, "trial": None, "rewards": {}, "passed": False, "problems": [],
-                 "inconclusive": False, "error": "Harbor recorded no trial", "cost_usd": None}
+                 "inconclusive": False, "error": error, "cost_usd": None}
             )
 
     text, all_passed = report(args, tests, results)
