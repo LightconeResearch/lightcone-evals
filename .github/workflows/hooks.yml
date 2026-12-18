@@ -35,11 +35,12 @@ name: Hook checks
 # FAILS the leg: a forgotten key must not silently green the check.
 #
 # An antigravity leg is opt-in, not in the default legs: it needs
-# GEMINI_API_KEY (the org has none yet) and plugins built with an Antigravity
-# manifest (agent-skills PR 64). A caller turns it on with both, passing
-# GEMINI_API_KEY and adding to `legs` (hooks-self takes `legs` as a dispatch
-# input; the model name comes from Harbor's Antigravity price table):
-#   {"name": "antigravity", "harness": "antigravity", "model": "gemini-3.5-flash"}
+# GEMINI_API_KEY and plugins built with an Antigravity manifest (agent-skills
+# PR 64). A caller turns it on with both, passing GEMINI_API_KEY and adding to
+# `legs` (hooks-self takes `legs` as a dispatch input). Give the model with
+# its `gemini/` prefix: Harbor reads a bare `gemini-...` name as Vertex AI,
+# which its Antigravity agent refuses.
+#   {"name": "antigravity", "harness": "antigravity", "model": "gemini/gemini-3.5-flash"}
 
 on:
   workflow_call:

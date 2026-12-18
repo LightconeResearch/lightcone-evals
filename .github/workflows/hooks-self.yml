@@ -17,7 +17,7 @@ on:
       legs:
         description: >-
           JSON list of legs, empty for the default legs. For example
-          [{"name": "antigravity", "harness": "antigravity", "model": "gemini-3.5-flash"}]
+          [{"name": "antigravity", "harness": "antigravity", "model": "gemini/gemini-3.5-flash"}]
         default: ""
 
 permissions:

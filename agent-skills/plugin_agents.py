@@ -165,10 +165,12 @@ class AntigravityPlugin(PluginAgentMixin, AntigravityCli):
     installed plugins under ~/.gemini/config/plugins, apart from the
     settings.json that Harbor's run() rewrites, so the install stays.
 
-    Not proven with a real model yet: the org has no GEMINI_API_KEY. With a
-    placeholder key, the LCR-297 spike showed the install and the SessionStart
-    hook work under `agy -p`. Tool restrictions (allow_shell) are not applied:
-    agy has no per-tool allow or deny flag that this class uses.
+    Harbor's run() writes "modelProvider": "gemini" into agy's settings.json
+    whenever a GEMINI_API_KEY is set, so the key alone is enough here. First
+    real run (Dec 18, gemini/gemini-3.5-flash, agent-skills PR 64's plugins):
+    the SessionStart hooks fire; the edit tasks hit a Gemini rate limit.
+    Tool restrictions (allow_shell) are not applied: agy has no per-tool
+    allow or deny flag that this class uses.
     """
 
     @staticmethod
