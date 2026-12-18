@@ -13,6 +13,7 @@ run_hooks.py from the spec test. So one agent class serves every test.
 Run with PYTHONPATH pointing at this folder:
     harbor run -a plugin_agents:ClaudeCodePlugin ...
     harbor run -a plugin_agents:CodexPlugin --ak dangerously_bypass_hook_trust=true ...
+    harbor run -a plugin_agents:AntigravityPlugin ...   # needs GEMINI_API_KEY
 
 --skill stays the "skills only" mode: it copies SKILL.md files, no hooks.
 """
@@ -25,6 +26,7 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
+from harbor.agents.installed.antigravity_cli import AntigravityCli
 from harbor.agents.installed.claude_code import ClaudeCode
 from harbor.agents.installed.codex import Codex
 
@@ -153,3 +155,36 @@ class CodexPlugin(PluginAgentMixin, Codex):
             }
             config.setdefault("plugins", {})[f"{self.plugin}@{MARKET}"] = {"enabled": True}
         return config
+
+
+class AntigravityPlugin(PluginAgentMixin, AntigravityCli):
+    """Antigravity installs a plugin from its folder with `agy plugin install`.
+
+    The folder must hold an Antigravity manifest (.antigravity-plugin/), which
+    the agent-skills build does not make yet (agent-skills PR 64). agy keeps
+    installed plugins under ~/.gemini/config/plugins, apart from the
+    settings.json that Harbor's run() rewrites, so the install stays.
+
+    Not proven with a real model yet: the org has no GEMINI_API_KEY. With a
+    placeholder key, the LCR-297 spike showed the install and the SessionStart
+    hook work under `agy -p`. Tool restrictions (allow_shell) are not applied:
+    agy has no per-tool allow or deny flag that this class uses.
+    """
+
+    @staticmethod
+    def name() -> str:
+        return "antigravity-cli-plugin"
+
+    async def configure(self, environment) -> None:
+        await self._read_hook_test(environment)
+        await super().configure(environment)
+        await self._upload_marketplace(environment)
+        plugin_dir = f"{REMOTE_SRC}/plugins/{self.plugin}"
+        await self.exec_as_agent(
+            environment,
+            command=(
+                f"set -e; test -d {shlex.quote(plugin_dir + '/.antigravity-plugin')} || "
+                f"{{ echo 'no Antigravity manifest in {plugin_dir}' >&2; exit 1; }}; "
+                f"$HOME/.local/bin/agy plugin install {shlex.quote(plugin_dir)} </dev/null"
+            ),
+        )

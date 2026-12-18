@@ -52,6 +52,8 @@ HARNESSES = {
     # Plugin hooks need a trust review before they run; this is the
     # documented switch for automation (e2e-hooks.mjs uses it too).
     "codex": {"agent": "plugin_agents:CodexPlugin", "kwargs": ["dangerously_bypass_hook_trust=true"]},
+    # Opt-in: needs GEMINI_API_KEY and plugins with an Antigravity manifest.
+    "antigravity": {"agent": "plugin_agents:AntigravityPlugin", "kwargs": []},
 }
 # Columns of the report, in this order, when any test has them.
 CHECKS = [
