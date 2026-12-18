@@ -13,6 +13,7 @@ template/        # copyable Harbor 1.4 task template (see template/README.md)
 lightcone-cli/   # tasks targeting the lightcone-cli stack
   snae-end-to-end-local/   # exam-like: estimate, run one boundary, classify (older lc pin)
   snae-build/              # naive-usage: build a seeded spec end to end (lightcone-cli's own eval, ported)
+agent-skills/    # live hook and skill checks for the agent-skills plugins (see agent-skills/README.md)
 ```
 
 Tasks are grouped by the stack under test; one folder per task, in Harbor 1.4
@@ -45,3 +46,13 @@ A task the workflow runs keeps this contract:
 
 `eval-self.yml` runs the eval on this repository's own PRs that touch the
 workflow or `snae-build`, against lightcone-cli and agent-skills main.
+
+## The hook and skill checks
+
+`.github/workflows/hooks.yml` is called by agent-skills on its PRs and on
+main. It installs the real agent-skills plugins into Claude Code and Codex
+through small Harbor agent classes and checks that their hooks fire and
+that their skills load for the right prompts. The runner, the agent classes
+and the generic task are in `agent-skills/`; the hook and skill specs stay
+in agent-skills. `hooks-self.yml` runs it on this
+repository's own PRs that touch them.
