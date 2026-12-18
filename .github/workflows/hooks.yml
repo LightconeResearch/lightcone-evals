@@ -43,7 +43,7 @@ on:
         type: string
         default: >-
           [{"name": "claude-code", "harness": "claude", "model": "claude-haiku-5-5"},
-           {"name": "codex", "harness": "codex", "model": "gpt-5.4-mini"}]
+           {"name": "codex", "harness": "codex", "model": "gpt-6-luna"}]
     # Only the model credentials. A caller passes these and no other secret.
     secrets:
       ANTHROPIC_API_KEY: { required: false }

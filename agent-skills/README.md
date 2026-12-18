@@ -63,8 +63,11 @@ Only in GitHub CI, with the org secrets: `.github/workflows/hooks.yml`, which
 agent-skills calls on its PRs (the header comment has the caller), and
 `hooks-self.yml`, which runs it on this repository's PRs against agent-skills
 main (or, by hand, against any agent-skills ref: run the workflow with
-`skills_ref`). Models on each PR: Haiku for Claude Code, gpt-5.4-mini for Codex.
-Harbor is pinned to 0.28.0.
+`skills_ref`). Models on each PR: Haiku for Claude Code, gpt-6-luna for Codex (the
+models agent-skills' own e2e legs pin; on gpt-5.4-mini, Codex loaded the
+expected skill in 4 of 8 skill tests, on gpt-6-luna in 8 of 8). Harbor is
+pinned to 0.28.0. Harbor runs a trial again, up to 2 times, when it failed
+before the agent started (a setup timeout, for example).
 
 To look at the rendered tasks without running a model:
 
