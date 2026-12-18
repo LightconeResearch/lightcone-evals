@@ -62,6 +62,7 @@ CHECKS = [
     "skill_loaded",
     "forbidden_skill",
 ]
+SKILL_TEST_FIELDS = {"name", "prompt", "expect_skill", "forbid_skill", "attempts"}
 
 
 def slug(text: str) -> str:
@@ -84,11 +85,16 @@ def load_spec(agent_skills: Path, path: Path, kind: str) -> dict:
         if kind == "hooks":
             if not test.get("event"):
                 sys.exit(f"{path}: test `{name}` has no `event`")
+            if test.get("expect_skill") or test.get("forbid_skill"):
+                sys.exit(f"{path}: test `{name}` is a hook test — skill fields belong in tests/skills/<plugin>.yaml")
             if not test.get("expect_context") and not test.get("expect_stub_call"):
                 sys.exit(f"{path}: test `{name}` asserts nothing — set expect_context and/or expect_stub_call")
         else:
-            if test.get("event") or test.get("expect_context") or test.get("expect_stub_call"):
-                sys.exit(f"{path}: test `{name}` is a skill test — hook fields belong in tests/<plugin>.yaml")
+            # Any other field would be ignored, so a typo or a hook field
+            # must not look like a check.
+            unknown = sorted(set(test) - SKILL_TEST_FIELDS)
+            if unknown:
+                sys.exit(f"{path}: test `{name}` has field(s) a skill test does not use: {', '.join(unknown)}")
             if not test.get("expect_skill") and not test.get("forbid_skill"):
                 sys.exit(f"{path}: test `{name}` asserts nothing — set expect_skill and/or forbid_skill")
     return spec
@@ -238,10 +244,17 @@ def run_round(args, round_no: int, tasks: dict[str, Path]) -> list[dict]:
     return read_trials(args.out / "jobs" / job)
 
 
+def heading(tests: list[dict]) -> str:
+    kinds = {t["kind"] for t in tests}
+    return {frozenset({"hooks"}): "Hook checks", frozenset({"skills"}): "Skill checks"}.get(
+        frozenset(kinds), "Hook and skill checks"
+    )
+
+
 def report(args, tests: list[dict], results: dict[str, list[dict]]) -> tuple[str, bool]:
     columns = [c for c in CHECKS if any(c in t["rewards"] for runs in results.values() for t in runs)]
     lines = [
-        f"### Hook and skill checks: {args.harness} / {args.model}",
+        f"### {heading(tests)}: {args.harness} / {args.model}",
         "",
         "| test | result | tries | " + " | ".join(columns) + " |",
         "|---|---|---|" + "---|" * len(columns),
@@ -273,7 +286,10 @@ def report(args, tests: list[dict], results: dict[str, list[dict]]) -> tuple[str
             notes.append(f"- {test['label']}: {why}")
     costs = [r["cost_usd"] for runs in results.values() for r in runs if r["cost_usd"] is not None]
     lines.append("")
-    lines.append("`degraded_marker` and `forbidden_skill` = 1 are bad: a forbid_context marker was in the trace, or a forbid_skill skill was loaded.")
+    bad = {"degraded_marker": "a forbid_context marker was in the trace", "forbidden_skill": "a forbid_skill skill was loaded"}
+    shown_bad = [c for c in bad if c in columns]
+    if shown_bad:
+        lines.append(" ".join(f"`{c}` = 1 is bad: {bad[c]}." for c in shown_bad))
     if costs:
         lines.append(f"Agent cost, all tries: ${sum(costs):.4f}")
     if notes:

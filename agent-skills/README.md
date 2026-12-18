@@ -47,8 +47,10 @@ hook-task/          # the generic hook task: image, task.toml, verifier
   | `reward` | every check passed |
 
   A skill counts as loaded when the agent calls the harness's Skill tool
-  with its name (Claude Code), or reads the skill's `SKILL.md` with any
-  tool (Codex has no Skill tool). The skill checks read the tool calls in
+  with its name (Claude Code), or when a tool call names the skill's
+  `SKILL.md` and its output holds the file's `name: <skill>` line, so the
+  text reached the agent (Codex has no Skill tool; it reads the file). A
+  call that only lists or finds the file does not count. The skill checks read the tool calls in
   the ATIF trajectory that Harbor writes to `/logs/agent/trajectory.json`
   before verification; without a trajectory the test fails.
 

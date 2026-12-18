@@ -39,6 +39,9 @@ TRAJECTORY = AGENT_LOGS / "trajectory.json"
 # A skill's own SKILL.md, read by hand. Codex has no Skill tool: it reads the
 # file with a shell command, so its path is in the call's arguments.
 SKILL_FILE = re.compile(r"skills/([A-Za-z0-9_.-]+)/SKILL\.md")
+# The file's own frontmatter line: in the call's output only if the agent
+# read the file's text, not if it listed or found the file.
+SKILL_NAME_LINE = "name: {}"
 
 
 def context_key(event: str) -> str:
@@ -54,18 +57,30 @@ def trace() -> str:
     return "\n".join(parts)
 
 
+def as_text(content) -> str:
+    return content if isinstance(content, str) else json.dumps(content)
+
+
 def skills_loaded() -> tuple[dict[str, str], str | None]:
     """Each skill the agent loaded, mapped to the tool call that loaded it.
 
     A skill counts as loaded when the agent calls a Skill tool with its name
-    (Claude Code: {"skill": "<plugin>:<name>"} or {"skill": "<name>"}) or
-    reads its SKILL.md with any tool. Returns (skills, problem): problem is
-    set when there is no trajectory to read, so a missing trace never passes.
+    (Claude Code: {"skill": "<plugin>:<name>"} or {"skill": "<name>"}), or
+    when a tool call names the skill's SKILL.md AND that call's output holds
+    the file's own `name: <skill>` frontmatter line: the file's text reached
+    the agent. A call that only lists or finds the file does not count.
+    Returns (skills, problem): problem is set when there is no trajectory to
+    read, so a missing trace never passes.
     """
     try:
         steps = json.loads(TRAJECTORY.read_text()).get("steps") or []
     except (OSError, ValueError) as exc:
         return {}, f"no readable trajectory at {TRAJECTORY}: {exc}"
+    outputs: dict[str, str] = {}
+    for step in steps:
+        for result in (step.get("observation") or {}).get("results") or []:
+            if result.get("source_call_id"):
+                outputs[result["source_call_id"]] = as_text(result.get("content"))
     found: dict[str, str] = {}
     for step in steps:
         for call in step.get("tool_calls") or []:
@@ -74,7 +89,8 @@ def skills_loaded() -> tuple[dict[str, str], str | None]:
             names = []
             if function.lower() == "skill" and isinstance(args, dict) and isinstance(args.get("skill"), str):
                 names.append(args["skill"].rsplit(":", 1)[-1])
-            names += SKILL_FILE.findall(json.dumps(args))
+            output = outputs.get(call.get("tool_call_id") or "", "")
+            names += [n for n in SKILL_FILE.findall(json.dumps(args)) if SKILL_NAME_LINE.format(n) in output]
             for name in names:
                 found.setdefault(name, f"{function} {json.dumps(args)[:200]}")
     return found, None
