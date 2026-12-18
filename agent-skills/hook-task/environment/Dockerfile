@@ -36,7 +36,7 @@ RUN cd /app && sh -e /opt/hook-test/setup.sh \
 # one (tests/lightcone-upgrade.yaml commits its own fixture): a second seed
 # commit would then have nothing to commit and fail the build. A setup that
 # only ran `git init` leaves no HEAD, so it still gets the seed commit.
-RUN if ! git -C /app rev-parse --verify -q HEAD >/dev/null; then \
+RUN if ! git -C /app rev-parse --verify -q HEAD >/dev/null 2>&1; then \
         git -C /app init -q && git -C /app add -A \
         && git -C /app -c user.name=e2e -c user.email=e2e@example.invalid commit -q -m seed; \
     fi \
