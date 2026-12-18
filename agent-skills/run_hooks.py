@@ -61,6 +61,18 @@ HARNESSES = {
 # round runs again, up to this many starts in a row, without using up a try.
 HARBOR_STARTS = 3
 HARBOR_RESTART_DELAY_S = 15
+# Errors before the agent starts say nothing about a hook or a skill. Harbor
+# runs such a trial again (it deletes the failed trial first). Harbor's own
+# table (harbor/models/trial/error_policy.py) marks these "not graded".
+SETUP_ERRORS = (
+    "EnvironmentStartTimeoutError",
+    "SandboxBuildFailedError",
+    "AgentSetupTimeoutError",
+    "HealthcheckError",
+    "AddTestsDirError",
+    "DownloadVerifierDirError",
+)
+SETUP_RETRIES = 2
 # Columns of the report, in this order, when any test has them.
 CHECKS = [
     "file_edited",
@@ -241,7 +253,10 @@ def run_round(args, round_no: int, tasks: dict[str, Path]) -> tuple[list[dict], 
         "--job-name", job,
         "-n", str(args.n_concurrent),
         "-q", "-y",
+        "--max-retries", str(SETUP_RETRIES),
     ]
+    for error in SETUP_ERRORS:
+        cmd += ["--retry-include", error]
     for kv in harness["kwargs"] + args.ak:
         cmd += ["--ak", kv]
     env = {
