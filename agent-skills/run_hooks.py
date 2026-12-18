@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Run agent-skills hook specs as Harbor tasks, on one harness.
+"""Run agent-skills hook and skill specs as Harbor tasks, on one harness.
 
-The hook specs stay in agent-skills (tests/<plugin>.yaml, next to the hook
-scripts). This runner turns each test of each spec into one Harbor task from
-the generic hook-task/ template, runs it with a plugin-installing agent from
+The specs stay in agent-skills, next to what they test: hook specs in
+tests/<plugin>.yaml and skill-trigger specs in tests/skills/<plugin>.yaml.
+This runner turns each test of each spec into one Harbor task from the
+generic hook-task/ template, runs it with a plugin-installing agent from
 plugin_agents.py, and reports one named check per piece of evidence.
 
     python run_hooks.py --agent-skills ../agent-skills --harness claude \
@@ -16,6 +17,12 @@ What it keeps from agent-skills scripts/e2e-hooks.mjs:
   expect_tmp_file / forbid_tmp_file, expect_stub_call;
 - `attempts`: a failed test runs again, up to its attempts, because sessions
   are stochastic; real dispatch breakage fails every attempt anyway.
+
+What it adds: skill-trigger specs. A skill test has a prompt and
+expect_skill (the skill the agent must load) and/or forbid_skill (skills it
+must not load), and no event. The plugin is installed the same way, so a
+skill test checks that the installed plugin's skill descriptions make the
+agent load the right skill.
 
 What Harbor adds: each session runs in its own container, so its TMPDIR and
 its config home belong to that session alone.
@@ -52,6 +59,8 @@ CHECKS = [
     "degraded_marker",
     "tmp_state",
     "stub_call",
+    "skill_loaded",
+    "forbidden_skill",
 ]
 
 
@@ -59,7 +68,7 @@ def slug(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
 
 
-def load_spec(agent_skills: Path, path: Path) -> dict:
+def load_spec(agent_skills: Path, path: Path, kind: str) -> dict:
     proc = subprocess.run(
         ["node", str(HERE / "resolve_spec.mjs"), str(agent_skills), str(path)],
         capture_output=True,
@@ -71,8 +80,17 @@ def load_spec(agent_skills: Path, path: Path) -> dict:
     if not spec.get("tests"):
         sys.exit(f"{path}: missing required field `tests`")
     for test in spec["tests"]:
-        if not test.get("expect_context") and not test.get("expect_stub_call"):
-            sys.exit(f"{path}: test `{test.get('name')}` asserts nothing — set expect_context and/or expect_stub_call")
+        name = test.get("name")
+        if kind == "hooks":
+            if not test.get("event"):
+                sys.exit(f"{path}: test `{name}` has no `event`")
+            if not test.get("expect_context") and not test.get("expect_stub_call"):
+                sys.exit(f"{path}: test `{name}` asserts nothing — set expect_context and/or expect_stub_call")
+        else:
+            if test.get("event") or test.get("expect_context") or test.get("expect_stub_call"):
+                sys.exit(f"{path}: test `{name}` is a skill test — hook fields belong in tests/<plugin>.yaml")
+            if not test.get("expect_skill") and not test.get("forbid_skill"):
+                sys.exit(f"{path}: test `{name}` asserts nothing — set expect_skill and/or forbid_skill")
     return spec
 
 
@@ -83,10 +101,17 @@ def safe_rel(rel: str) -> Path:
     return path
 
 
-def render_task(spec: dict, test: dict, dest: Path) -> str:
+def as_list(value) -> list:
+    if not value:
+        return []
+    return [value] if isinstance(value, str) else list(value)
+
+
+def render_task(spec: dict, test: dict, dest: Path, kind: str) -> str:
     """Copy the template to dest and fill it for one test. Returns the task name."""
     plugin = spec["plugin"]
-    name = f"agent-skills/{plugin}-{slug(test['name'])}"
+    prefix = "" if kind == "hooks" else "skill-"
+    name = f"agent-skills/{prefix}{plugin}-{slug(test['name'])}"
     shutil.copytree(TEMPLATE, dest)
 
     toml = dest / "task.toml"
@@ -123,6 +148,7 @@ def render_task(spec: dict, test: dict, dest: Path) -> str:
             {
                 "plugin": plugin,
                 "test": test["name"],
+                "kind": kind,
                 "allow_shell": bool(test.get("allow_shell")),
                 "edits_file": test.get("edits_file"),
             },
@@ -131,17 +157,18 @@ def render_task(spec: dict, test: dict, dest: Path) -> str:
         + "\n"
     )
 
-    forbid = test.get("forbid_context") or []
     check = {
         "name": test["name"],
         "plugin": plugin,
-        "event": test["event"],
+        "event": test.get("event"),
         "expect_context": test.get("expect_context"),
-        "forbid_context": [forbid] if isinstance(forbid, str) else list(forbid),
+        "forbid_context": as_list(test.get("forbid_context")),
         "edits_file": test.get("edits_file"),
         "expect_tmp_file": test.get("expect_tmp_file"),
         "forbid_tmp_file": test.get("forbid_tmp_file"),
         "expect_stub_call": test.get("expect_stub_call"),
+        "expect_skill": test.get("expect_skill"),
+        "forbid_skill": as_list(test.get("forbid_skill")),
     }
     (dest / "tests" / "check.json").write_text(json.dumps(check, indent=2) + "\n")
     return name
@@ -214,7 +241,7 @@ def run_round(args, round_no: int, tasks: dict[str, Path]) -> list[dict]:
 def report(args, tests: list[dict], results: dict[str, list[dict]]) -> tuple[str, bool]:
     columns = [c for c in CHECKS if any(c in t["rewards"] for runs in results.values() for t in runs)]
     lines = [
-        f"### Hook checks: {args.harness} / {args.model}",
+        f"### Hook and skill checks: {args.harness} / {args.model}",
         "",
         "| test | result | tries | " + " | ".join(columns) + " |",
         "|---|---|---|" + "---|" * len(columns),
@@ -240,13 +267,13 @@ def report(args, tests: list[dict], results: dict[str, list[dict]]) -> tuple[str
         for col in columns:
             value = shown["rewards"].get(col) if shown else None
             cells.append("" if value is None else str(int(value)))
-        lines.append(f"| {test['plugin']}/{test['name']} | {verdict} | {len(runs)}/{test['attempts']} | " + " | ".join(cells) + " |")
+        lines.append(f"| {test['label']} | {verdict} | {len(runs)}/{test['attempts']} | " + " | ".join(cells) + " |")
         if not passed and shown:
             why = shown["error"] or "; ".join(shown["problems"]) or "no reward"
-            notes.append(f"- {test['plugin']}/{test['name']}: {why}")
+            notes.append(f"- {test['label']}: {why}")
     costs = [r["cost_usd"] for runs in results.values() for r in runs if r["cost_usd"] is not None]
     lines.append("")
-    lines.append("`degraded_marker` = 1 is bad: a forbid_context marker was in the trace.")
+    lines.append("`degraded_marker` and `forbidden_skill` = 1 are bad: a forbid_context marker was in the trace, or a forbid_skill skill was loaded.")
     if costs:
         lines.append(f"Agent cost, all tries: ${sum(costs):.4f}")
     if notes:
@@ -259,7 +286,8 @@ def main() -> None:
     parser.add_argument("--agent-skills", type=Path, required=True, help="agent-skills checkout (specs and plugin source)")
     parser.add_argument("--harness", choices=sorted(HARNESSES), required=True)
     parser.add_argument("--model", required=True)
-    parser.add_argument("--spec", action="append", default=[], help="plugin name (tests/<plugin>.yaml); default: every spec")
+    parser.add_argument("--spec", action="append", default=[], help="plugin name (tests/<plugin>.yaml and tests/skills/<plugin>.yaml); default: every spec")
+    parser.add_argument("--kind", choices=["all", "hooks", "skills"], default="all", help="which specs to run")
     parser.add_argument("--out", type=Path, default=Path("jobs"))
     parser.add_argument("--ak", action="append", default=[], help="extra agent kwarg key=value")
     parser.add_argument("-n", "--n-concurrent", type=int, default=8)
@@ -268,34 +296,46 @@ def main() -> None:
     args.agent_skills = args.agent_skills.resolve()
     args.out = args.out.resolve()
 
-    spec_dir = args.agent_skills / "tests"
-    spec_files = (
-        [spec_dir / f"{name}.yaml" for name in args.spec] if args.spec else sorted(spec_dir.glob("*.yaml"))
-    )
+    spec_dirs = {"hooks": args.agent_skills / "tests", "skills": args.agent_skills / "tests" / "skills"}
+    kinds = ["hooks", "skills"] if args.kind == "all" else [args.kind]
+    spec_files: list[tuple[str, Path]] = []
+    for kind in kinds:
+        found = sorted(spec_dirs[kind].glob("*.yaml"))
+        if args.spec:
+            found = [p for p in found if p.stem in args.spec]
+        spec_files += [(kind, p) for p in found]
+    if args.spec:
+        named = {p.stem for _, p in spec_files}
+        missing = [name for name in args.spec if name not in named]
+        if missing:
+            sys.exit(f"no spec for {', '.join(missing)} in {', '.join(str(spec_dirs[k]) for k in kinds)}")
     if not spec_files:
-        sys.exit(f"no hook specs in {spec_dir}")
+        sys.exit(f"no specs in {', '.join(str(spec_dirs[k]) for k in kinds)}")
 
     task_root = args.out / "tasks"
     if task_root.exists():
         shutil.rmtree(task_root)
     tests = []
-    for path in spec_files:
-        if not path.exists():
-            sys.exit(f"no spec {path}")
-        spec = load_spec(args.agent_skills, path)
+    for kind, path in spec_files:
+        spec = load_spec(args.agent_skills, path, kind)
+        prefix = "" if kind == "hooks" else "skill-"
         for test in spec["tests"]:
-            dest = task_root / f"{spec['plugin']}-{slug(test['name'])}"
-            name = render_task(spec, test, dest)
+            dest = task_root / f"{prefix}{spec['plugin']}-{slug(test['name'])}"
+            if dest.exists():
+                sys.exit(f"{path}: two tests render to {dest.name}")
+            name = render_task(spec, test, dest, kind)
             tests.append(
                 {
                     "task": name,
                     "dir": dest,
+                    "kind": kind,
                     "plugin": spec["plugin"],
                     "name": test["name"],
+                    "label": f"{prefix}{spec['plugin']}/{test['name']}",
                     "attempts": int(test.get("attempts") or 1),
                 }
             )
-    print(f"{len(tests)} hook test(s) from {', '.join(p.name for p in spec_files)}", flush=True)
+    print(f"{len(tests)} test(s) from {', '.join(str(p.relative_to(args.agent_skills)) for _, p in spec_files)}", flush=True)
     if args.render_only:
         return
 

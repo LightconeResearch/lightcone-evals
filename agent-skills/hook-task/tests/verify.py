@@ -11,15 +11,21 @@ agent-skills scripts/e2e-hooks.mjs:
   tmp_state        expect_tmp_file / forbid_tmp_file hold for the session's
                    TMPDIR (only if the test sets one of them)
   stub_call        a stub log line contains expect_stub_call (only if set)
+  skill_loaded     the agent loaded the expect_skill skill (only if set)
+  forbidden_skill  1 if the agent loaded a forbid_skill skill (bad)
   reward           1 if every check passed, else 0
 
 The session trace is the raw session files the harness wrote under
 /logs/agent: Claude's stream output (claude-code.txt) and its transcripts
-(*.jsonl), and Codex's rollout files (*.jsonl). No model is involved.
+(*.jsonl), and Codex's rollout files (*.jsonl). The skill checks read the
+tool calls in the ATIF trajectory that Harbor writes to
+/logs/agent/trajectory.json before verification, for every harness. No
+model is involved.
 """
 
 import json
 import os
+import re
 from pathlib import Path
 
 CHECK = json.loads(Path("/tests/check.json").read_text())
@@ -29,6 +35,10 @@ APP = Path("/app")
 PRISTINE = Path("/opt/hook-test/pristine")
 STUB_LOG = Path("/opt/hook-test/stub-invocations.log")
 SESSION_TMP = Path(os.environ.get("HOOK_SESSION_TMP", "/hook-tmp"))
+TRAJECTORY = AGENT_LOGS / "trajectory.json"
+# A skill's own SKILL.md, read by hand. Codex has no Skill tool: it reads the
+# file with a shell command, so its path is in the call's arguments.
+SKILL_FILE = re.compile(r"skills/([A-Za-z0-9_.-]+)/SKILL\.md")
 
 
 def context_key(event: str) -> str:
@@ -44,6 +54,32 @@ def trace() -> str:
     return "\n".join(parts)
 
 
+def skills_loaded() -> tuple[dict[str, str], str | None]:
+    """Each skill the agent loaded, mapped to the tool call that loaded it.
+
+    A skill counts as loaded when the agent calls a Skill tool with its name
+    (Claude Code: {"skill": "<plugin>:<name>"} or {"skill": "<name>"}) or
+    reads its SKILL.md with any tool. Returns (skills, problem): problem is
+    set when there is no trajectory to read, so a missing trace never passes.
+    """
+    try:
+        steps = json.loads(TRAJECTORY.read_text()).get("steps") or []
+    except (OSError, ValueError) as exc:
+        return {}, f"no readable trajectory at {TRAJECTORY}: {exc}"
+    found: dict[str, str] = {}
+    for step in steps:
+        for call in step.get("tool_calls") or []:
+            function = call.get("function_name") or ""
+            args = call.get("arguments")
+            names = []
+            if function.lower() == "skill" and isinstance(args, dict) and isinstance(args.get("skill"), str):
+                names.append(args["skill"].rsplit(":", 1)[-1])
+            names += SKILL_FILE.findall(json.dumps(args))
+            for name in names:
+                found.setdefault(name, f"{function} {json.dumps(args)[:200]}")
+    return found, None
+
+
 def main() -> None:
     LOGS.mkdir(parents=True, exist_ok=True)
     text = trace()
@@ -57,10 +93,12 @@ def main() -> None:
         if not found:
             problems.append(f"context marker {marker!r} not in the session trace")
 
-    forbidden = [m for m in CHECK.get("forbid_context", []) if m in text]
-    checks["degraded_marker"] = int(bool(forbidden))
-    if forbidden:
-        problems.append(f"degraded marker(s) {forbidden!r} found in the session trace")
+    # Hook tests only: a skill test (no event) has no hook markers to forbid.
+    if CHECK.get("event"):
+        forbidden = [m for m in CHECK.get("forbid_context", []) if m in text]
+        checks["degraded_marker"] = int(bool(forbidden))
+        if forbidden:
+            problems.append(f"degraded marker(s) {forbidden!r} found in the session trace")
 
     edited = None
     if CHECK.get("edits_file"):
@@ -95,17 +133,34 @@ def main() -> None:
         if not called:
             problems.append(f"no {CHECK['expect_stub_call']!r} stub call")
 
+    skills: dict[str, str] = {}
+    want_skill = CHECK.get("expect_skill")
+    forbid_skills = CHECK.get("forbid_skill") or []
+    if want_skill or forbid_skills:
+        skills, problem = skills_loaded()
+        if problem:
+            problems.append(problem)
+        if want_skill:
+            checks["skill_loaded"] = int(want_skill in skills)
+            if want_skill not in skills:
+                problems.append(f"skill {want_skill!r} not loaded (loaded: {sorted(skills) or 'none'})")
+        loaded_forbidden = [name for name in forbid_skills if name in skills]
+        checks["forbidden_skill"] = int(bool(loaded_forbidden))
+        if loaded_forbidden:
+            problems.append(f"forbidden skill(s) {loaded_forbidden!r} loaded")
+
     passed = not problems
     reward = {"reward": int(passed), **checks}
     (LOGS / "reward.json").write_text(json.dumps(reward) + "\n")
     details = {
         "test": CHECK["name"],
         "plugin": CHECK["plugin"],
-        "event": CHECK["event"],
+        "event": CHECK.get("event"),
         "passed": passed,
         "inconclusive": edited is False,
         "problems": problems,
         "trace_bytes": len(text),
+        "skills_loaded": skills,
     }
     (LOGS / "details.json").write_text(json.dumps(details, indent=2) + "\n")
     print(json.dumps(reward))

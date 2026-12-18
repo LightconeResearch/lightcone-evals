@@ -1,12 +1,14 @@
 name: Hook checks
 
-# Live hook checks for the agent-skills plugins, on Harbor (LCR-298). Each leg
-# is one harness: a Harbor agent class installs the real plugin the way a user
-# does (marketplace add + plugin install), runs one real session per test of
-# every agent-skills hook spec (tests/<plugin>.yaml), and the generic
-# hook-task verifier reports one named check per piece of evidence:
-# file_edited, session_start_context, post_tool_use_context, degraded_marker,
-# tmp_state. See agent-skills/README.md in this repository.
+# Live hook and skill checks for the agent-skills plugins, on Harbor
+# (LCR-298). Each leg is one harness: a Harbor agent class installs the real
+# plugin the way a user does (marketplace add + plugin install), runs one real
+# session per test of every agent-skills hook spec (tests/<plugin>.yaml) and
+# skill-trigger spec (tests/skills/<plugin>.yaml), and the generic hook-task
+# verifier reports one named check per piece of evidence: file_edited,
+# session_start_context, post_tool_use_context, degraded_marker, tmp_state,
+# stub_call, skill_loaded, forbidden_skill. See agent-skills/README.md in this
+# repository.
 #
 # agent-skills calls this on its PRs and on main, with its own commit and its
 # own secrets:
@@ -82,7 +84,7 @@ jobs:
       - uses: astral-sh/setup-uv@v6
       - run: uv tool install "harbor==$HARBOR_VERSION"
 
-      - name: Run the hook checks
+      - name: Run the hook and skill checks
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}

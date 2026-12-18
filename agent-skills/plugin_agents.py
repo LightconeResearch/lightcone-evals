@@ -6,7 +6,7 @@ The base uploads its marketplace files into the container, and each class
 adds the marketplace and installs the plugin into the same config home that
 Harbor's run() uses.
 
-Which plugin to install, and how the session may edit files, comes from the
+Which plugin to install, and how the session may use tools, comes from the
 task: the hook-task image holds /opt/hook-test/agent.json, written by
 run_hooks.py from the spec test. So one agent class serves every test.
 
@@ -106,7 +106,12 @@ class ClaudeCodePlugin(PluginAgentMixin, ClaudeCode):
         else:
             self.options.disallowed_tools = "Bash"
         if self.options.max_turns is None:
-            self.options.max_turns = 6 if (test.get("edits_file") or test.get("allow_shell")) else 2
+            # A skill test needs a turn to load the skill and one to answer,
+            # and the skill may send the agent to read a file first.
+            if test.get("kind") == "skills":
+                self.options.max_turns = 6
+            else:
+                self.options.max_turns = 6 if (test.get("edits_file") or test.get("allow_shell")) else 2
 
 
 class CodexPlugin(PluginAgentMixin, Codex):

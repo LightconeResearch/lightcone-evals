@@ -1,15 +1,18 @@
-# agent-skills hook checks
+# agent-skills hook and skill checks
 
-Live checks that the agent-skills plugin hooks fire in real agent sessions,
-run on Harbor (LCR-298). This replaces agent-skills `scripts/e2e-hooks.mjs`
+Live checks that the agent-skills plugin hooks fire, and that the plugin
+skills load for the right prompts, in real agent sessions, run on Harbor
+(LCR-298). This replaces agent-skills `scripts/e2e-hooks.mjs`
 (LCR-300). The checks that need no model (`validate`, `test-hooks`, `smoke`)
 stay in agent-skills.
 
 ## What is where
 
-The hook specs stay in agent-skills, next to the hook scripts
-(`tests/<plugin>.yaml`; the format is documented at the top of
-`tests/astra.yaml`). This folder holds the rest:
+The specs stay in agent-skills, next to what they test: hook specs in
+`tests/<plugin>.yaml` (the format is documented at the top of
+`tests/astra.yaml`) and skill-trigger specs in `tests/skills/<plugin>.yaml`
+(documented at the top of `tests/skills/lightcone.yaml`). This folder holds
+the rest:
 
 ```
 run_hooks.py        # renders one Harbor task per spec test, runs it, reports
@@ -39,7 +42,15 @@ hook-task/          # the generic hook task: image, task.toml, verifier
   | `file_edited` | the agent edited `edits_file`, so the hook had its chance |
   | `tmp_state` | `expect_tmp_file` is in the session's TMPDIR and `forbid_tmp_file` is not |
   | `stub_call` | a stub log line contains `expect_stub_call` |
+  | `skill_loaded` | the agent loaded the `expect_skill` skill |
+  | `forbidden_skill` | the agent loaded a `forbid_skill` skill (bad) |
   | `reward` | every check passed |
+
+  A skill counts as loaded when the agent calls the harness's Skill tool
+  with its name (Claude Code), or reads the skill's `SKILL.md` with any
+  tool (Codex has no Skill tool). The skill checks read the tool calls in
+  the ATIF trajectory that Harbor writes to `/logs/agent/trajectory.json`
+  before verification; without a trajectory the test fails.
 
 - **Retries.** A test with `attempts: N` runs again, up to N times, until it
   passes. A session is stochastic; real dispatch breakage fails every try.
@@ -49,7 +60,8 @@ hook-task/          # the generic hook task: image, task.toml, verifier
 Only in GitHub CI, with the org secrets: `.github/workflows/hooks.yml`, which
 agent-skills calls on its PRs (the header comment has the caller), and
 `hooks-self.yml`, which runs it on this repository's PRs against agent-skills
-main. Models on each PR: Haiku for Claude Code, gpt-5.4-mini for Codex.
+main (or, by hand, against any agent-skills ref: run the workflow with
+`skills_ref`). Models on each PR: Haiku for Claude Code, gpt-5.4-mini for Codex.
 Harbor is pinned to 0.28.0.
 
 To look at the rendered tasks without running a model:
@@ -58,3 +70,6 @@ To look at the rendered tasks without running a model:
 uv run --no-project --with pyyaml python agent-skills/run_hooks.py \
   --agent-skills ../agent-skills --harness claude --model x --out /tmp/hooks --render-only
 ```
+
+`--kind hooks` or `--kind skills` runs one kind only; `--spec <plugin>` one
+plugin.
