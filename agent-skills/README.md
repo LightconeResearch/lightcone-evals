@@ -26,8 +26,12 @@ hook-task/          # the generic hook task: image, task.toml, verifier
   `ClaudeCodePlugin` and `CodexPlugin` each add the marketplace and install
   the plugin with the harness's own CLI. Harbor rewrites Codex's
   `config.toml` before each run, which turns the plugin off, so
-  `CodexPlugin` puts the marketplace and plugin entries back. `--skill`
-  stays the "skills only" mode (SKILL.md files, no hooks).
+  `CodexPlugin` puts the marketplace and plugin entries back. A file-edit
+  test that asks for no shell gets no shell tool (Bash denied for Claude,
+  `features.shell_tool = false` for Codex), as in e2e-hooks: the astra hook
+  also validates a shell command that names astra.yaml, so a shell read
+  could hide a hook that misses the file-editing tool. `--skill` stays the
+  "skills only" mode (SKILL.md files, no hooks).
 - **Generic task.** For each spec test, `run_hooks.py` copies `hook-task/`
   and fills in the prompt, the fixture project, the setup commands, the
   stubs and the checks. The image keeps one TMPDIR for the session, so a
