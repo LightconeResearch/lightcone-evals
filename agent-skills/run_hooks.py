@@ -53,6 +53,8 @@ HARNESSES = {
     # Plugin hooks need a trust review before they run; this is the
     # documented switch for automation (e2e-hooks.mjs uses it too).
     "codex": {"agent": "plugin_agents:CodexPlugin", "kwargs": ["dangerously_bypass_hook_trust=true"]},
+    # Opt-in: needs GEMINI_API_KEY and plugins with an Antigravity manifest.
+    "antigravity": {"agent": "plugin_agents:AntigravityPlugin", "kwargs": []},
 }
 # A round in which Harbor fails and records no trial did not start: its
 # preflight gives `docker info` 10 s, and a busy runner can miss that. Such a
@@ -359,6 +361,10 @@ def main() -> None:
     parser.add_argument("-n", "--n-concurrent", type=int, default=8)
     parser.add_argument("--render-only", action="store_true", help="write the tasks and stop")
     args = parser.parse_args()
+    if args.harness == "antigravity" and not args.model.startswith("gemini/"):
+        # Harbor reads a bare gemini-... name as Vertex AI, and its
+        # Antigravity agent then refuses every trial with a ValueError.
+        sys.exit(f"--model {args.model!r}: give an antigravity model as gemini/<name>")
     args.agent_skills = args.agent_skills.resolve()
     args.out = args.out.resolve()
 
