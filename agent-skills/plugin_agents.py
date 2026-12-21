@@ -121,6 +121,15 @@ class ClaudeCodePlugin(PluginAgentMixin, ClaudeCode):
                 self.options.max_turns = 6 if (test.get("edits_file") or test.get("allow_shell")) else 2
 
 
+def file_edit_only(test: dict[str, Any]) -> bool:
+    """A file-edit test that asks for no shell: only the file-editing tool may
+    fire the edit hook. The astra hook also validates a shell command that
+    names astra.yaml, so a `cat astra.yaml` after the edit would put the same
+    report in the trace and hide a hook that misses the file-editing tool.
+    Same rule as fileEditOnly in agent-skills' e2e-hooks.mjs."""
+    return bool(test.get("edits_file")) and not test.get("allow_shell") and not test.get("runs_commands")
+
+
 class CodexPlugin(PluginAgentMixin, Codex):
     """Codex keeps the plugin switch in $CODEX_HOME/config.toml. Harbor's
     configure() and run() rewrite that file, so the marketplace and plugin
@@ -154,6 +163,10 @@ class CodexPlugin(PluginAgentMixin, Codex):
                 "source": REMOTE_SRC,
             }
             config.setdefault("plugins", {})[f"{self.plugin}@{MARKET}"] = {"enabled": True}
+            if file_edit_only(self._hook_test):
+                # Codex's documented feature switch; apply_patch is a separate
+                # tool and stays (e2e-hooks passes -c features.shell_tool=false).
+                config.setdefault("features", {})["shell_tool"] = False
         return config
 
 
