@@ -27,10 +27,9 @@ def drop_secret_files(root: Path, env: dict[str, str]) -> list[tuple[str, list[s
 
     Return each such file, relative to `root`, with the names of the
     variables whose values it held. Only regular files stay under `root`:
-    a symbolic link to a regular file is read through, and only the link goes
-    if it holds a key; a link to a folder, a FIFO, a socket or a device is
-    removed unread, because the upload would follow the link out of `root`
-    and a read of a FIFO would block.
+    every symbolic link (to a file or a folder), FIFO, socket or device is
+    removed unread, because the upload would follow a link out of `root` and
+    a read of a FIFO would block.
     """
     secrets = {name: env[name].strip().encode() for name in SECRET_ENV if env.get(name, "").strip()}
     found = []
@@ -40,17 +39,18 @@ def drop_secret_files(root: Path, env: dict[str, str]) -> list[tuple[str, list[s
             (Path(folder) / name).unlink()
         for file in files:
             path = Path(folder) / file
+            if not stat.S_ISREG(path.lstat().st_mode):
+                path.unlink()
+                continue
             rel = path.relative_to(root).as_posix()
             try:
-                regular = stat.S_ISREG(path.stat().st_mode)
-                data = path.read_bytes() if regular else b""
+                data = path.read_bytes()
             except OSError:
-                path.unlink(missing_ok=True)  # a dangling link: nothing to upload
+                path.unlink()  # a file that cannot be checked is not uploaded
                 continue
             names = [name for name, value in secrets.items() if value in data or value in rel.encode()]
-            if names or not regular:
-                path.unlink()
             if names:
+                path.unlink()
                 found.append((rel, names))
     return sorted(found)
 

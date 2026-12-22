@@ -33,12 +33,12 @@ class DropSecretFiles(unittest.TestCase):
         self.write("trial/result.json", "anything at all")
         self.assertEqual(d.drop_secret_files(self.root, {"OPENAI_API_KEY": "", "ANTHROPIC_API_KEY": "  "}), [])
 
-    def test_a_link_is_read_through_and_only_the_link_goes(self):
+    def test_a_link_to_a_file_is_removed_unread(self):
         target = Path(tempfile.mkdtemp()) / "outside.txt"
-        target.write_text(KEY)
+        target.write_text("clean, but outside the job folder")
         (self.root / "trial" / "link.txt").symlink_to(target)
-        removed = d.drop_secret_files(self.root, {"OPENAI_API_KEY": KEY})
-        self.assertEqual(removed, [("trial/link.txt", ["OPENAI_API_KEY"])])
+        self.assertEqual(d.drop_secret_files(self.root, {"OPENAI_API_KEY": KEY}), [])
+        self.assertFalse((self.root / "trial" / "link.txt").is_symlink())
         self.assertTrue(target.exists())
 
     def test_a_key_in_a_path_removes_the_file(self):

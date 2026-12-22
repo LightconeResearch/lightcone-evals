@@ -64,8 +64,8 @@ hook-task/          # the generic hook task: image, task.toml, verifier
   a key. GitHub does not look inside artifacts, so `drop_secret_files.py`
   removes each job file whose contents or path hold a model key before the
   upload, names the file and the variable (never the value), and fails the
-  leg. It also removes links to folders, FIFOs and other entries that are
-  not regular files, so the upload stays inside the job folder.
+  leg. It also removes every link, FIFO and other entry that is not a regular
+  file, so the upload stays inside the job folder.
 
 ## Run it
 
