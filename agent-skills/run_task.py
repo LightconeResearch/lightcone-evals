@@ -36,6 +36,10 @@ from harbor_runs import HARNESSES, agent_kwargs, harbor_command, read_trials, ru
 STACK_REPO = "https://github.com/LightconeResearch/lightcone-cli"
 STACK_ARG = re.compile(r"^ARG LIGHTCONE_COMMIT=.*$", re.MULTILINE)
 SHA = re.compile(r"[0-9a-f]{40}")
+# The astra SessionStart primer, which the lightcone plugin bundles: in a
+# task with ./astra.yaml it is in the session when the hooks are on, and
+# missing when they are off. Reported, not gated, as proof of the hooks setting.
+HOOK_MARKER = "Activate the astra skill when working with ASTRA analyses"
 # Claude Code's own turn limit; the task's agent timeout still caps the run.
 # The old eval.yml gave the same 200 turns.
 HARNESS_TASK_KWARGS = {"claude": ["max_turns=200"], "codex": []}
@@ -72,6 +76,16 @@ def only_trial(trials: list[dict], what: str) -> dict:
     return trials[0]
 
 
+def hook_context_seen(trial_dir: Path) -> bool:
+    """Whether the hook's context reached the agent's session files (the same
+    files the hook-task verifier reads)."""
+    return any(
+        HOOK_MARKER in path.read_text(errors="replace")
+        for path in (trial_dir / "agent").rglob("*")
+        if path.is_file() and (path.suffix == ".jsonl" or path.name == "claude-code.txt")
+    )
+
+
 def analyze(trial_dir: Path, rubric: Path, model: str, out: Path) -> dict | None:
     """The rubric's checks for one trial, or None when the analysis failed."""
     cmd = ["harbor", "analyze", str(trial_dir), "-m", model, "-e", "docker", "-o", str(out),
@@ -100,18 +114,19 @@ def report(label: str, args, sha: str, oracle: dict, agent: dict | None, analysi
         "",
         f"lightcone-cli `{sha[:7]}`: {verdict}",
         "",
-        "| step | result | reward | skills loaded | steps | cost |",
-        "|---|---|---|---|---|---|",
+        "| step | result | reward | skills loaded | hook context | steps | cost |",
+        "|---|---|---|---|---|---|---|",
     ]
     for name, run in (("reference solution", oracle), ("agent", agent)):
         if run is None:
-            lines.append(f"| {name} | not run | | | | |")
+            lines.append(f"| {name} | not run | | | | | |")
             continue
         cost = "" if run.get("cost_usd") is None else f"${run['cost_usd']:.4f}"
         steps = "" if run.get("steps") is None else str(run["steps"])
         loaded = run["rewards"].get("skills_loaded", "")
+        context = {True: "yes", False: "no"}.get(run.get("hook_context"), "")
         lines.append(f"| {name} | {'pass' if run['passed'] else '**FAIL**'} | "
-                     f"{run['rewards'].get('reward', '')} | {loaded} | {steps} | {cost} |")
+                     f"{run['rewards'].get('reward', '')} | {loaded} | {context} | {steps} | {cost} |")
     if analysis:
         lines += ["", "Rubric (reported, not gated):"]
         mark = {"pass": "pass", "fail": "**fail**"}
@@ -161,6 +176,7 @@ def main() -> None:
         elif not agent["passed"]:
             reasons.append(f"agent: reward {agent['rewards'].get('reward')} < 1.0")
         if agent.get("trial"):
+            agent["hook_context"] = hook_context_seen(out / "jobs" / "agent" / agent["trial"])
             analysis = analyze(out / "jobs" / "agent" / agent["trial"], task / "rubric.toml",
                                args.analysis_model, out / "analyze")
             if analysis is None:

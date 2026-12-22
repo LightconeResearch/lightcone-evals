@@ -28,5 +28,21 @@ class PinStack(unittest.TestCase):
         self.assertEqual(t.resolve_stack(SHA), SHA)
 
 
+class HookContext(unittest.TestCase):
+    def trial(self, files: dict[str, str]) -> Path:
+        trial = Path(tempfile.mkdtemp())
+        for rel, text in files.items():
+            path = trial / "agent" / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text)
+        return trial
+
+    def test_the_marker_in_a_session_file_counts(self):
+        self.assertTrue(t.hook_context_seen(self.trial({"sessions/a.jsonl": f"x {t.HOOK_MARKER} y"})))
+
+    def test_other_files_and_no_marker_do_not(self):
+        self.assertFalse(t.hook_context_seen(self.trial({"notes.txt": t.HOOK_MARKER, "s.jsonl": "x"})))
+
+
 if __name__ == "__main__":
     unittest.main()
