@@ -30,8 +30,8 @@ lc compute launch --wait
 lc materialize local
 
 # Publication: `lc publish` sends the commit as it is, and takes a license to
-# make it public. Declare one and commit it.
-sed -i '/^\[project\]$/a license = "CC-BY-4.0"' pyproject.toml
+# make it public. Declare the one instruction.md names and commit it.
+sed -i '/^\[project\]$/a license = "MIT"' pyproject.toml
 git add -A
 git commit -q -m "Declare a license for publication"
 
