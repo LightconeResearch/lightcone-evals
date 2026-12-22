@@ -61,11 +61,12 @@ hook-task/          # the generic hook task: image, task.toml, verifier
 - **Public output.** The CI log and the job artifact of a public repository
   can be read by any signed-in GitHub user. GitHub masks a key in the log
   only where its whole value appears, so no cut in the report keeps part of
-  a key. GitHub does not look inside artifacts, so `drop_secret_files.py`
-  removes each job file whose contents or path hold a model key before the
-  upload, names the file and the variable (never the value), and fails the
-  leg. It also removes every link, FIFO and other entry that is not a regular
-  file, so the upload stays inside the job folder.
+  a word that could be a key. GitHub does not look inside artifacts, so
+  `drop_secret_files.py` removes each job file whose contents or path hold a
+  model key before the upload, names the file and the variable (never the
+  value), and the leg fails. It also removes every link, FIFO and other entry
+  that is not a readable regular file, so the upload stays inside the job
+  folder. If the scan does not finish, nothing is uploaded.
 
 ## Run it
 

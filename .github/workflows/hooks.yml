@@ -111,8 +111,10 @@ jobs:
 
       # Any signed-in GitHub user can download an artifact of a public
       # repository, and GitHub masks secrets in the log only, not in files.
-      # A file that holds a model key is removed, and the leg fails.
+      # A file that holds a model key is removed, and the leg fails after the
+      # upload. If the scan does not finish, nothing is uploaded.
       - name: Keep model keys out of the artifact
+        id: scan
         if: always()
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
@@ -121,8 +123,14 @@ jobs:
         run: python3 evals/agent-skills/drop_secret_files.py "jobs/${{ matrix.name }}"
 
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: always() && steps.scan.outcome == 'success'
         with:
           name: hooks-${{ matrix.name }}
           path: jobs/${{ matrix.name }}
           if-no-files-found: ignore
+
+      - name: Fail the leg if a job file held a model key
+        if: always() && steps.scan.outputs.found == 'true'
+        run: |
+          echo "::error::A job file held a model key (see the scan step). The file was not uploaded; check whether the key needs a change."
+          exit 1
