@@ -1,7 +1,10 @@
 import json
+import os
+import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import compare as c
 
@@ -37,7 +40,26 @@ class Compare(unittest.TestCase):
 
     def test_a_missing_previous_run_compares_nothing(self):
         results(self.now, "small", [("a/x", True, 10)])
-        self.assertEqual(c.load(self.before / "none"), {})
+        self.assertEqual(c.compare(c.load(self.now), c.load(self.before / "none")), [])
+
+    def test_a_new_failure_with_more_steps_gives_one_warning(self):
+        results(self.before, "small", [("a/x", True, 10)])
+        results(self.now, "small", [("a/x", False, 40)])
+        self.assertEqual(c.compare(c.load(self.now), c.load(self.before)),
+                         ["claude/hooks-on/a/x: passed in the last run, fails now"])
+
+    def test_legs_with_no_tests_are_reported_not_failed(self):
+        results(self.now, "small", [])
+        with mock.patch.object(sys, "argv", ["compare.py", "--current", str(self.now)]), \
+                mock.patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": ""}), \
+                mock.patch("builtins.print"):
+            c.main()
+
+    def test_a_run_with_no_results_fails(self):
+        with mock.patch.object(sys, "argv", ["compare.py", "--current", str(self.now)]):
+            with self.assertRaises(SystemExit) as stop:
+                c.main()
+        self.assertIn("no results.json", str(stop.exception.code))
 
 
 if __name__ == "__main__":
