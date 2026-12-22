@@ -88,7 +88,8 @@ jobs:
 
   compare:
     needs: harbor
-    if: always() && inputs.compare
+    # always(): a Harbor run with failed tests still has results to compare.
+    if: always() && inputs.compare && needs.harbor.result != 'skipped'
     uses: ./.github/workflows/compare.yml
     with:
       tasks_ref: ${{ github.event.pull_request.head.sha || github.sha }}
