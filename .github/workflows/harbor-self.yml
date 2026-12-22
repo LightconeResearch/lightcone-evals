@@ -26,8 +26,7 @@ on:
         type: boolean
         default: true
       big_task:
-        description: task folder of the big test
-        default: lightcone-cli/snae-build
+        description: task folder of the big test (empty is lightcone-cli/snae-build)
       hooks:
         description: the plugin's hooks on (off runs only the skill checks and the big test)
         type: boolean
