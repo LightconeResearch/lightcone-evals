@@ -45,7 +45,10 @@ def load(folder: Path | None) -> dict[str, dict]:
 
 
 def compare(current: dict[str, dict], previous: dict[str, dict]) -> list[str]:
-    """One warning per test that got worse since the previous run."""
+    """At most one warning per test that got worse since the previous run.
+
+    A new failure is the warning that matters; its step count adds nothing.
+    """
     warnings = []
     for key, now in sorted(current.items()):
         before = previous.get(key)
@@ -53,6 +56,7 @@ def compare(current: dict[str, dict], previous: dict[str, dict]) -> list[str]:
             continue
         if before["passed"] and not now["passed"]:
             warnings.append(f"{key}: passed in the last run, fails now")
+            continue
         s0, s1 = before["steps"], now["steps"]
         if s0 and s1 and s1 >= s0 * STEP_RISE and s1 - s0 >= STEP_MIN_RISE:
             warnings.append(f"{key}: agent steps went up from {s0} to {s1}")
@@ -81,9 +85,11 @@ def main() -> None:
     parser.add_argument("--current", type=Path, required=True)
     parser.add_argument("--previous", type=Path)
     args = parser.parse_args()
-    current, previous = load(args.current), load(args.previous)
-    if not current:
+    # A leg with no tests (hooks off, and no skill specs) still writes a
+    # results.json; only a run that wrote none at all has nothing to report.
+    if not any(args.current.rglob("results.json")):
         sys.exit(f"no results.json under {args.current}")
+    current, previous = load(args.current), load(args.previous)
     warnings = compare(current, previous)
     for warning in warnings:
         print(f"::warning::{warning}")

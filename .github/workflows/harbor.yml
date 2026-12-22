@@ -170,7 +170,11 @@ jobs:
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           HARNESS: ${{ matrix.harness }}
-        run: evals/agent-skills/check_key.sh "$HARNESS"
+        # The rubric analysis runs Claude Code for every harness, so the big
+        # test needs a Claude key beside the harness's own key.
+        run: |
+          evals/agent-skills/check_key.sh "$HARNESS"
+          [ "$HARNESS" = claude ] || evals/agent-skills/check_key.sh claude
 
       # The rubric analysis runs Claude Code, so the Anthropic keys stay set
       # for every harness.

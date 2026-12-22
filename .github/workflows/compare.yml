@@ -41,8 +41,14 @@ jobs:
           RUN_ID: ${{ github.run_id }}
         run: |
           workflow=$(basename "${WORKFLOW_REF%%@*}")
-          for id in $(gh api "repos/$REPO/actions/workflows/$workflow/runs?branch=$BRANCH&status=completed&per_page=20" \
-                        --jq '.workflow_runs[].id'); do
+          # A failure inside $(...) in a for list does not stop the step, so
+          # check the listing on its own: a failed call is not "no earlier run".
+          if ! ids=$(gh api "repos/$REPO/actions/workflows/$workflow/runs?branch=$BRANCH&status=completed&per_page=20" \
+                       --jq '.workflow_runs[].id'); then
+            echo "::warning::Could not list the earlier runs of $workflow, so this run is not compared"
+            exit 0
+          fi
+          for id in $ids; do
             [ "$id" = "$RUN_ID" ] && continue
             if gh run download "$id" -R "$REPO" -n harbor-results -D previous 2>/dev/null; then
               echo "Comparing with run $id: https://github.com/$REPO/actions/runs/$id"
