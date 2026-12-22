@@ -32,7 +32,8 @@ partial credit for how many of the planned results the agent actually got
 to `ok` (read from `lc status --json`). `publication_ready` also asks for
 what `lc publish` needs before it makes a project public: a license under
 `[project]` in the committed `pyproject.toml`. It is read as `lc publish`
-reads it, since lc has no offline check for it.
+reads it, since lc has no offline check for it, and it must be the MIT
+license that `instruction.md` names.
 
 The seed declares no output `format`, which ASTRA 0.1 requires, so the
 untouched seed is invalid and scores 0 on all three dimensions.
