@@ -52,8 +52,11 @@ class Compare(unittest.TestCase):
         results(self.now, "small", [])
         with mock.patch.object(sys, "argv", ["compare.py", "--current", str(self.now)]), \
                 mock.patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": ""}), \
-                mock.patch("builtins.print"):
+                mock.patch("builtins.print") as printed:
             c.main()
+        text = printed.call_args.args[0]
+        self.assertIn("### All tests", text)
+        self.assertNotIn("**FAIL**", text)
 
     def test_a_run_with_no_results_fails(self):
         with mock.patch.object(sys, "argv", ["compare.py", "--current", str(self.now)]):

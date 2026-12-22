@@ -32,7 +32,9 @@ jobs:
 
   compare:
     needs: harbor
-    if: always()
+    # A run with failed tests still has results to compare; a cancelled or
+    # skipped one has none.
+    if: ${{ !cancelled() && needs.harbor.result != 'skipped' }}
     uses: ./.github/workflows/compare.yml
     with:
       tasks_ref: ${{ github.sha }}
