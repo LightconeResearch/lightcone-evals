@@ -46,31 +46,15 @@ from pathlib import Path
 
 import yaml
 
+from harbor_runs import HARNESSES, agent_kwargs, harbor_command, read_trials, run_harbor
+
 HERE = Path(__file__).resolve().parent
 TEMPLATE = HERE / "hook-task"
-HARNESSES = {
-    "claude": {"agent": "plugin_agents:ClaudeCodePlugin", "kwargs": []},
-    # Plugin hooks need a trust review before they run; this is the
-    # documented switch for automation (e2e-hooks.mjs uses it too).
-    "codex": {"agent": "plugin_agents:CodexPlugin", "kwargs": ["dangerously_bypass_hook_trust=true"]},
-}
 # A round in which Harbor fails and records no trial did not start: its
 # preflight gives `docker info` 10 s, and a busy runner can miss that. Such a
 # round runs again, up to this many starts in a row, without using up a try.
 HARBOR_STARTS = 3
 HARBOR_RESTART_DELAY_S = 15
-# Errors before the agent starts say nothing about a hook or a skill. Harbor
-# runs such a trial again (it deletes the failed trial first). Harbor's own
-# table (harbor/models/trial/error_policy.py) marks these "not graded".
-SETUP_ERRORS = (
-    "EnvironmentStartTimeoutError",
-    "SandboxBuildFailedError",
-    "AgentSetupTimeoutError",
-    "HealthcheckError",
-    "AddTestsDirError",
-    "DownloadVerifierDirError",
-)
-SETUP_RETRIES = 2
 # Columns of the report, in this order, when any test has them.
 CHECKS = [
     "file_edited",
@@ -203,79 +187,6 @@ def render_task(spec: dict, test: dict, dest: Path, kind: str) -> str:
     return name
 
 
-# GitHub masks a secret in the log only where its whole value appears, so a
-# cut must not keep part of a key. A key is one word: any run of characters
-# other than white space (a token can hold ".", "/", "+" or "=").
-KEY_CHAR = r"\S"
-
-
-def cut_head(text: str, size: int) -> str:
-    """The first `size` characters of `text`, without a word that the cut splits."""
-    if len(text) <= size:
-        return text
-    head = text[:size]
-    return re.sub(f"{KEY_CHAR}+$", "", head) if re.match(KEY_CHAR, text[size]) else head
-
-
-def cut_tail(text: str, size: int) -> str:
-    """The last `size` characters of `text`, without a word that the cut splits."""
-    if len(text) <= size:
-        return text
-    tail = text[-size:]
-    return re.sub(f"^{KEY_CHAR}+", "", tail) if re.match(KEY_CHAR, text[-size - 1]) else tail
-
-
-def short_error(message: str, head: int = 200, tail: int = 300) -> str:
-    """Cut a trial's exception message to its start and the end of the failed
-    command's output.
-
-    Harbor words a failed command as "Command failed (exit N): <command>",
-    then "stdout: <stdout>", then "stderr: <stderr>", and writes "None" for an
-    empty stream. The cause (for example agy's AGY_ERROR line or a rate-limit
-    record) is at the end of whichever stream holds it, so a plain head cut
-    hides it. Prefer the stderr tail, else the stdout tail, on one line so it
-    stays inside its list item in the summary. The tail can hold the end of a
-    tool's output (an agent's JSON event stream), so no cut keeps part of a key.
-    """
-    first, sep, rest = message.partition("\nstdout: ")
-    if not sep:
-        return " ".join(cut_head(message, head + tail).split())
-    stdout, _, stderr = rest.partition("\nstderr: ")
-    text = cut_head(first.splitlines()[0], head) if first else ""
-    for name, stream in (("stderr", stderr), ("stdout", stdout)):
-        stream = stream.strip()
-        if stream and stream != "None":
-            return f"{text} ... {name} ends: {' '.join(cut_tail(stream, tail).split())}"
-    return text
-
-
-def read_trials(job_dir: Path) -> list[dict]:
-    trials = []
-    for result_path in sorted(job_dir.glob("*/result.json")):
-        result = json.loads(result_path.read_text())
-        if "task_name" not in result:
-            continue
-        trial_dir = result_path.parent
-        details_path = trial_dir / "verifier" / "details.json"
-        details = json.loads(details_path.read_text()) if details_path.exists() else {}
-        rewards = (result.get("verifier_result") or {}).get("rewards") or {}
-        error = result.get("exception_info")
-        agent = result.get("agent_result") or {}
-        trials.append(
-            {
-                "task": result["task_name"],
-                "trial": trial_dir.name,
-                "rewards": rewards,
-                "passed": rewards.get("reward") == 1 and not error,
-                "problems": details.get("problems", []),
-                "inconclusive": details.get("inconclusive", False),
-                "error": f"{error['exception_type']}: {short_error(error['exception_message'])}" if error else None,
-                "cost_usd": agent.get("cost_usd"),
-            }
-        )
-    return trials
-
-
 def run_round(args, round_no: int, tasks: dict[str, Path]) -> tuple[list[dict], int]:
     """Run the given tasks once each, as one Harbor job. Return its trials and Harbor's exit status."""
     dataset = args.out / "rounds" / f"r{round_no}"
@@ -285,35 +196,12 @@ def run_round(args, round_no: int, tasks: dict[str, Path]) -> tuple[list[dict], 
     for task_dir in tasks.values():
         shutil.copytree(task_dir, dataset / task_dir.name)
 
-    harness = HARNESSES[args.harness]
     job = f"round{round_no}"
-    cmd = [
-        "harbor", "run",
-        "-p", str(dataset),
-        "-a", harness["agent"],
-        "-m", args.model,
-        "-e", "docker",
-        "-o", str(args.out / "jobs"),
-        "--job-name", job,
-        "-n", str(args.n_concurrent),
-        "-q", "-y",
-        "--max-retries", str(SETUP_RETRIES),
-    ]
-    for error in SETUP_ERRORS:
-        cmd += ["--retry-include", error]
-    for kv in harness["kwargs"] + args.ak:
-        cmd += ["--ak", kv]
-    env = {
-        **os.environ,
-        "AS_PLUGIN_SRC": str(args.agent_skills),
-        "PYTHONPATH": os.pathsep.join(filter(None, [str(HERE), os.environ.get("PYTHONPATH")])),
-    }
-    print(f"::group::{args.harness} round {round_no}: {len(tasks)} task(s)", flush=True)
-    print(" ".join(cmd), flush=True)
-    # Harbor's exit status says nothing about the checks; the trials do. It
-    # only tells a round that did not start from one that ran.
-    status = subprocess.run(cmd, env=env).returncode
-    print("::endgroup::", flush=True)
+    cmd = harbor_command(
+        dataset, HARNESSES[args.harness]["agent"], args.out / "jobs", job, model=args.model,
+        kwargs=agent_kwargs(args.harness, args.hooks == "on", args.ak), concurrent=args.n_concurrent,
+    )
+    status = run_harbor(cmd, args.agent_skills, f"{args.harness} round {round_no}: {len(tasks)} task(s)")
     return read_trials(args.out / "jobs" / job), status
 
 
@@ -329,8 +217,8 @@ def report(args, tests: list[dict], results: dict[str, list[dict]]) -> tuple[str
     lines = [
         f"### {heading(tests)}: {args.harness} / {args.model}",
         "",
-        "| test | result | tries | " + " | ".join(columns) + " |",
-        "|---|---|---|" + "---|" * len(columns),
+        "| test | result | tries | steps | " + " | ".join(columns) + " |",
+        "|---|---|---|---|" + "---|" * len(columns),
     ]
     all_passed = True
     notes = []
@@ -353,7 +241,8 @@ def report(args, tests: list[dict], results: dict[str, list[dict]]) -> tuple[str
         for col in columns:
             value = shown["rewards"].get(col) if shown else None
             cells.append("" if value is None else str(int(value)))
-        lines.append(f"| {test['label']} | {verdict} | {len(runs)}/{test['attempts']} | " + " | ".join(cells) + " |")
+        steps = "" if not shown or shown.get("steps") is None else str(shown["steps"])
+        lines.append(f"| {test['label']} | {verdict} | {len(runs)}/{test['attempts']} | {steps} | " + " | ".join(cells) + " |")
         if not passed and shown:
             why = shown["error"] or "; ".join(shown["problems"]) or "no reward"
             notes.append(f"- {test['label']}: {why}")
@@ -370,6 +259,25 @@ def report(args, tests: list[dict], results: dict[str, list[dict]]) -> tuple[str
     return "\n".join(lines) + "\n", all_passed
 
 
+def write_results(args, tests: list[dict], results: dict[str, list[dict]], passed: bool) -> None:
+    args.out.mkdir(parents=True, exist_ok=True)
+    (args.out / "results.json").write_text(
+        json.dumps(
+            {
+                "harness": args.harness,
+                "model": args.model,
+                "hooks": args.hooks,
+                "passed": passed,
+                "tests": [
+                    {k: v for k, v in t.items() if k != "dir"} | {"runs": results[t["task"]]} for t in tests
+                ],
+            },
+            indent=2,
+        )
+        + "\n"
+    )
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--agent-skills", type=Path, required=True, help="agent-skills checkout (specs and plugin source)")
@@ -378,11 +286,15 @@ def main() -> None:
     parser.add_argument("--spec", action="append", default=[], help="plugin name (tests/<plugin>.yaml and tests/skills/<plugin>.yaml); default: every spec")
     parser.add_argument("--kind", choices=["all", "hooks", "skills"], default="all", help="which specs to run")
     parser.add_argument("--out", type=Path, default=Path("jobs"))
+    parser.add_argument("--hooks", choices=["on", "off"], default="on",
+                        help="off: the plugin's hooks are turned off, so only skill specs can run")
     parser.add_argument("--ak", action="append", default=[], help="extra agent kwarg key=value")
     parser.add_argument("-n", "--n-concurrent", type=int, default=8)
     parser.add_argument("--render-only", action="store_true", help="write the tasks and stop")
     args = parser.parse_args()
     args.agent_skills = args.agent_skills.resolve()
+    if args.hooks == "off" and args.kind != "skills":
+        sys.exit("--hooks off turns every hook off, so a hook spec can only fail: add --kind skills")
     args.out = args.out.resolve()
 
     spec_dirs = {"hooks": args.agent_skills / "tests", "skills": args.agent_skills / "tests" / "skills"}
@@ -398,6 +310,11 @@ def main() -> None:
         missing = [name for name in args.spec if name not in named]
         if missing:
             sys.exit(f"no spec for {', '.join(missing)} in {', '.join(str(spec_dirs[k]) for k in kinds)}")
+    if not spec_files and args.kind == "skills":
+        # Skill specs are optional (hooks off runs only these): none is no failure.
+        print(f"::notice::no skill specs in {spec_dirs['skills']}", flush=True)
+        write_results(args, [], {}, True)
+        return
     if not spec_files:
         sys.exit(f"no specs in {', '.join(str(spec_dirs[k]) for k in kinds)}")
 
@@ -472,20 +389,7 @@ def main() -> None:
     if summary:
         with open(summary, "a") as fh:
             fh.write(text)
-    (args.out / "results.json").write_text(
-        json.dumps(
-            {
-                "harness": args.harness,
-                "model": args.model,
-                "passed": all_passed,
-                "tests": [
-                    {k: v for k, v in t.items() if k != "dir"} | {"runs": results[t["task"]]} for t in tests
-                ],
-            },
-            indent=2,
-        )
-        + "\n"
-    )
+    write_results(args, tests, results, all_passed)
     sys.exit(0 if all_passed else 1)
 
 

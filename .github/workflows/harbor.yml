@@ -1,0 +1,222 @@
+name: Harbor checks
+
+# The one Harbor runner for Lightcone's agent tests (LCR-298). Every agent
+# session installs the real agent-skills plugin the way a user does
+# (marketplace add + plugin install), through the agent classes in
+# agent-skills/plugin_agents.py.
+#
+# 1. small: the hook and skill checks of every agent-skills spec
+#    (tests/<plugin>.yaml, tests/skills/<plugin>.yaml), one leg per harness.
+# 2. big (only with `big: true`, and only when every small leg passed): one
+#    existing task, by default lightcone-cli/snae-build, with lightcone-cli at
+#    `stack_ref`. Its reference solution must score 1.0 before the agent runs,
+#    and `harbor analyze` judges the agent's trial by the task's rubric.
+# 3. report: all results in one table, and one artifact `harbor-results` that
+#    compare.yml reads to compare a run with the last one.
+#
+# `hooks: false` turns the plugin's hooks off in every session (Claude Code's
+# disableAllHooks, Codex's hooks feature), so the same tests run with and
+# without hooks. The small hook specs can only fail then, so only the skill
+# specs run.
+#
+# A caller passes its own commit for the side it puts under test, and only the
+# model keys. agent-skills:
+#
+#   on:
+#     pull_request:
+#     push:
+#       branches: [main]
+#     workflow_dispatch:
+#   permissions:
+#     contents: read
+#   jobs:
+#     harbor:
+#       uses: LightconeResearch/lightcone-evals/.github/workflows/harbor.yml@main
+#       secrets:
+#         ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+#         CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+#         OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+#       with:
+#         skills_ref: ${{ github.event.pull_request.head.sha || github.sha }}
+#
+# lightcone-cli passes `stack_ref` and `big: true` instead.
+#
+# A small leg is {name, harness, model}, a big leg the same. The claude leg
+# needs ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN, the codex leg
+# OPENAI_API_KEY. A missing key FAILS the leg: a forgotten key must not
+# silently green the check.
+
+on:
+  workflow_call:
+    inputs:
+      skills_ref: { type: string, default: main }
+      stack_ref: { type: string, default: main }
+      tasks_ref: { type: string, default: main }
+      hooks: { type: boolean, default: true }
+      small_legs:
+        type: string
+        default: >-
+          [{"name": "claude-code", "harness": "claude", "model": "claude-haiku-5-5"},
+           {"name": "codex", "harness": "codex", "model": "gpt-6-luna"}]
+      big: { type: boolean, default: false }
+      big_task: { type: string, default: lightcone-cli/snae-build }
+      big_legs:
+        type: string
+        default: '[{"name": "claude-code", "harness": "claude", "model": "claude-sonnet-5-5"}]'
+    # Only the model credentials. A caller passes these and no other secret.
+    secrets:
+      ANTHROPIC_API_KEY: { required: false }
+      CLAUDE_CODE_OAUTH_TOKEN: { required: false }
+      OPENAI_API_KEY: { required: false }
+
+permissions:
+  contents: read
+
+env:
+  HARBOR_VERSION: "0.28.0"
+  PYYAML_VERSION: "6.0.2"
+  HOOKS: ${{ inputs.hooks && 'on' || 'off' }}
+
+jobs:
+  small:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(inputs.small_legs) }}
+    name: small (${{ matrix.name }})
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: LightconeResearch/lightcone-evals
+          ref: ${{ inputs.tasks_ref }}
+          path: evals
+      - uses: actions/checkout@v4
+        with:
+          repository: LightconeResearch/agent-skills
+          ref: ${{ inputs.skills_ref }}
+          path: agent-skills
+      # resolve_spec.mjs reads the pins through agent-skills' own lib.mjs.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: astral-sh/setup-uv@v6
+      - run: uv tool install "harbor==$HARBOR_VERSION"
+
+      - name: Check the model key
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          HARNESS: ${{ matrix.harness }}
+        run: evals/agent-skills/check_key.sh "$HARNESS"
+
+      - name: Run the hook and skill checks
+        env:
+          ANTHROPIC_API_KEY: ${{ matrix.harness == 'claude' && secrets.ANTHROPIC_API_KEY || '' }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ matrix.harness == 'claude' && secrets.CLAUDE_CODE_OAUTH_TOKEN || '' }}
+          OPENAI_API_KEY: ${{ matrix.harness == 'codex' && secrets.OPENAI_API_KEY || '' }}
+          HARNESS: ${{ matrix.harness }}
+          MODEL: ${{ matrix.model }}
+        run: |
+          {
+            echo "agent-skills: \`$(git -C agent-skills rev-parse HEAD)\`, lightcone-evals: \`$(git -C evals rev-parse HEAD)\`, Harbor $HARBOR_VERSION, hooks $HOOKS"
+            echo
+          } >> "$GITHUB_STEP_SUMMARY"
+          kind=all; [ "$HOOKS" = on ] || kind=skills
+          uv run --no-project --with "pyyaml==$PYYAML_VERSION" python evals/agent-skills/run_hooks.py \
+            --agent-skills agent-skills --harness "$HARNESS" --model "$MODEL" \
+            --hooks "$HOOKS" --kind "$kind" --out "jobs/${{ matrix.name }}"
+
+      - name: Upload the run
+        if: always()
+        uses: ./evals/.github/actions/upload-run
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        with:
+          folder: jobs/${{ matrix.name }}
+          name: small-${{ matrix.name }}
+
+  big:
+    needs: small
+    if: inputs.big && needs.small.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(inputs.big_legs) }}
+    name: big (${{ matrix.name }})
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: LightconeResearch/lightcone-evals
+          ref: ${{ inputs.tasks_ref }}
+          path: evals
+      - uses: actions/checkout@v4
+        with:
+          repository: LightconeResearch/agent-skills
+          ref: ${{ inputs.skills_ref }}
+          path: agent-skills
+      - uses: astral-sh/setup-uv@v6
+      - run: uv tool install "harbor==$HARBOR_VERSION"
+
+      - name: Check the model key
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          HARNESS: ${{ matrix.harness }}
+        run: evals/agent-skills/check_key.sh "$HARNESS"
+
+      # The rubric analysis runs Claude Code, so the Anthropic keys stay set
+      # for every harness.
+      - name: Run the big test
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          OPENAI_API_KEY: ${{ matrix.harness == 'codex' && secrets.OPENAI_API_KEY || '' }}
+          HARNESS: ${{ matrix.harness }}
+          MODEL: ${{ matrix.model }}
+          STACK_REF: ${{ inputs.stack_ref }}
+          TASK: ${{ inputs.big_task }}
+        run: |
+          uv run --no-project python evals/agent-skills/run_task.py \
+            --task "evals/$TASK" --agent-skills agent-skills --stack-ref "$STACK_REF" \
+            --harness "$HARNESS" --model "$MODEL" --hooks "$HOOKS" --out "jobs/big-${{ matrix.name }}"
+
+      - name: Upload the run
+        if: always()
+        uses: ./evals/.github/actions/upload-run
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        with:
+          folder: jobs/big-${{ matrix.name }}
+          name: big-${{ matrix.name }}
+
+  report:
+    needs: [small, big]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: LightconeResearch/lightcone-evals
+          ref: ${{ inputs.tasks_ref }}
+          path: evals
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: results-*
+          path: harbor-results
+      - name: Report all tests
+        run: python3 evals/agent-skills/compare.py --current harbor-results
+      - uses: actions/upload-artifact@v4
+        with:
+          name: harbor-results
+          path: harbor-results

@@ -15,7 +15,11 @@ The specs stay in agent-skills, next to what they test: hook specs in
 the rest:
 
 ```
-run_hooks.py        # renders one Harbor task per spec test, runs it, reports
+run_hooks.py        # the small tests: one Harbor task per spec test, runs it, reports
+run_task.py         # the big test: one existing task, reference solution first, then the agent
+harbor_runs.py      # what both share: harness table, Harbor command, trial records
+compare.py          # merges all results and compares them with the last run's
+check_key.sh        # fails a leg whose harness has no model key
 resolve_spec.mjs    # fills the spec's tool pins with agent-skills' own lib.mjs
 plugin_agents.py    # Harbor agents that install the real plugin
 drop_secret_files.py  # removes any job file that holds a model key, before upload
@@ -70,11 +74,11 @@ hook-task/          # the generic hook task: image, task.toml, verifier
 
 ## Run it
 
-Only in GitHub CI, with the org secrets: `.github/workflows/hooks.yml`, which
-agent-skills calls on its PRs (the header comment has the caller), and
-`hooks-self.yml`, which runs it on this repository's PRs against agent-skills
-main (or, by hand, against any agent-skills ref: run the workflow with
-`skills_ref`). Models on each PR: Haiku for Claude Code, gpt-6-luna for Codex (the
+Only in GitHub CI, with the org secrets: `.github/workflows/harbor.yml`, which
+agent-skills and lightcone-cli call on their PRs (the header comment has the
+callers), and `harbor-self.yml`, which runs it on this repository's PRs
+against agent-skills main and lightcone-cli main (or, by hand, with any
+`skills_ref`, `stack_ref`, `big`, `hooks` and `compare`). Models on each PR: Haiku for Claude Code, gpt-6-luna for Codex (the
 models agent-skills' own e2e legs pin; on gpt-5.4-mini, Codex loaded the
 expected skill in 4 of 8 skill tests, on gpt-6-luna in 8 of 8). Harbor is
 pinned to 0.28.0. Harbor runs a trial again, up to 2 times, when it failed
