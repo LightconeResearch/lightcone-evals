@@ -91,5 +91,5 @@ uv run --no-project --with pyyaml python agent-skills/run_hooks.py \
   --agent-skills ../agent-skills --harness claude --model x --out /tmp/hooks --render-only
 ```
 
-`--kind hooks` or `--kind skills` runs one kind only; `--spec <plugin>` one
-plugin.
+`--kind hooks` or `--kind skills` runs one kind only; `--spec <name>` the
+spec files `tests/<name>.yaml` and `tests/skills/<name>.yaml` only.

@@ -283,7 +283,7 @@ def main() -> None:
     parser.add_argument("--agent-skills", type=Path, required=True, help="agent-skills checkout (specs and plugin source)")
     parser.add_argument("--harness", choices=sorted(HARNESSES), required=True)
     parser.add_argument("--model", required=True)
-    parser.add_argument("--spec", action="append", default=[], help="plugin name (tests/<plugin>.yaml and tests/skills/<plugin>.yaml); default: every spec")
+    parser.add_argument("--spec", action="append", default=[], help="spec file name without .yaml (tests/<name>.yaml and tests/skills/<name>.yaml); default: every spec")
     parser.add_argument("--kind", choices=["all", "hooks", "skills"], default="all", help="which specs to run")
     parser.add_argument("--out", type=Path, default=Path("jobs"))
     parser.add_argument("--hooks", choices=["on", "off"], default="on",

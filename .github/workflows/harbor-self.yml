@@ -25,6 +25,9 @@ on:
         description: run the big test after the small tests pass
         type: boolean
         default: true
+      big_task:
+        description: task folder of the big test
+        default: lightcone-cli/snae-build
       hooks:
         description: the plugin's hooks on (off runs only the skill checks and the big test)
         type: boolean
@@ -89,6 +92,7 @@ jobs:
       skills_ref: ${{ inputs.skills_ref || 'main' }}
       stack_ref: ${{ inputs.stack_ref || 'main' }}
       big: ${{ needs.changes.outputs.big == 'true' }}
+      big_task: ${{ inputs.big_task || 'lightcone-cli/snae-build' }}
       hooks: ${{ github.event_name != 'workflow_dispatch' || inputs.hooks }}
 
   compare:
