@@ -1,0 +1,43 @@
+name: Upload a Harbor run
+description: >-
+  Remove every job file that holds a model key, upload the job folder and its
+  results.json, and fail if a key was found. Any signed-in GitHub user can
+  download an artifact of a public repository, and GitHub masks secrets in
+  the log only, not in files. If the scan does not finish, nothing is uploaded.
+  The model keys must be in the step's env.
+
+inputs:
+  folder:
+    description: the job folder (run_hooks.py's or run_task.py's --out)
+    required: true
+  name:
+    description: artifact name; its results.json goes up as results-<name>
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - id: scan
+      shell: bash
+      run: python3 "$GITHUB_ACTION_PATH/../../../agent-skills/drop_secret_files.py" "${{ inputs.folder }}"
+
+    - uses: actions/upload-artifact@v4
+      if: steps.scan.outcome == 'success'
+      with:
+        name: ${{ inputs.name }}
+        path: ${{ inputs.folder }}
+        if-no-files-found: ignore
+
+    # The merged report reads only these, not the whole job folders.
+    - uses: actions/upload-artifact@v4
+      if: steps.scan.outcome == 'success'
+      with:
+        name: results-${{ inputs.name }}
+        path: ${{ inputs.folder }}/results.json
+        if-no-files-found: ignore
+
+    - if: steps.scan.outputs.found == 'true'
+      shell: bash
+      run: |
+        echo "::error::A job file held a model key (see the scan step). The file was not uploaded; check whether the key needs a change."
+        exit 1

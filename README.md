@@ -2,9 +2,9 @@
 
 Evaluation tasks of the Lightcone Research Stack.
 
-This repo holds the tasks and the reusable eval workflow that runs them in
-the repositories under test (`.github/workflows/eval.yml`). lightcone-bench
-remains the place for cross-model benchmark runs.
+This repo holds the tasks and the one reusable Harbor workflow that runs them
+in the repositories under test (`.github/workflows/harbor.yml`).
+lightcone-bench remains the place for cross-model benchmark runs.
 
 ## Layout
 
@@ -13,7 +13,7 @@ template/        # copyable Harbor 1.4 task template (see template/README.md)
 lightcone-cli/   # tasks targeting the lightcone-cli stack
   snae-end-to-end-local/   # exam-like: estimate, run one boundary, classify (older lc pin)
   snae-build/              # naive-usage: build a seeded spec end to end (lightcone-cli's own eval, ported)
-agent-skills/    # live hook and skill checks for the agent-skills plugins (see agent-skills/README.md)
+agent-skills/    # the runner: hook and skill checks, the big test, the compare step (see agent-skills/README.md)
 ```
 
 Tasks are grouped by the stack under test; one folder per task, in Harbor 1.4
@@ -22,37 +22,29 @@ split layout (`task.toml`, `instruction.md`, `environment/`, `solution/`,
 `rubric.toml` beside `task.toml`: the criteria `harbor analyze` judges its
 trials by.
 
-## The eval workflow
+## The Harbor workflow
 
-`.github/workflows/eval.yml` is called by lightcone-cli and agent-skills on
-their PRs and on main. Each caller passes its own commit for the side under
-test (`stack_ref` for lightcone-cli, `skills` for agent-skills) and its own
-secrets through `secrets: inherit`; this repository's secrets never reach a
-caller. The header comment holds both callers.
+`.github/workflows/harbor.yml` is the one runner, called by agent-skills and
+lightcone-cli on their PRs and on main. Every agent session installs the real
+agent-skills plugin the way a user does. It runs, in this order:
 
-Per leg (one Harbor agent and model), the workflow pins the task image to the
-lightcone-cli commit, requires the oracle to score 1.0, and runs the agent with
-the skills installed through `--skill`. The report reads the verifier's
-`reward.json`, runs `harbor analyze` with the task's `rubric.toml`, and fails
-on a failed oracle, an errored trial, a reward below 1.0, a failed analysis, or
-a leg that loaded no skill when `require_skills` is set.
+1. **small**: the hook and skill checks of every agent-skills spec, one leg per
+   harness (Claude Code and Codex).
+2. **big** (with `big: true`, and only when every small leg passed): one task,
+   by default `lightcone-cli/snae-build`, with lightcone-cli at `stack_ref`.
+   The reference solution must score 1.0 first; then the agent runs, and
+   `harbor analyze` reports the task's `rubric.toml` checks.
+3. **report**: one table of all tests, and the artifact `harbor-results`.
 
-A task the workflow runs keeps this contract:
+`hooks: false` turns the plugin's hooks off, so the same tests run with and
+without hooks (only the skill checks among the small tests). Each caller
+passes its own commit for the side under test and only the model keys; the
+header comment holds the callers. A task the big test runs pins lightcone-cli
+with `ARG LIGHTCONE_COMMIT=` in `environment/Dockerfile`.
 
-- `environment/Dockerfile` pins lightcone-cli with `ARG LIGHTCONE_COMMIT=`;
-- `tests/test.sh` writes `reward` to `/logs/verifier/reward.json`, with
-  `agent_steps` and `skills_loaded` beside it when there is a trajectory;
-- `rubric.toml`, if present, is what `harbor analyze` judges.
-
-`eval-self.yml` runs the eval on this repository's own PRs that touch the
-workflow or `snae-build`, against lightcone-cli and agent-skills main.
-
-## The hook and skill checks
-
-`.github/workflows/hooks.yml` is called by agent-skills on its PRs and on
-main. It installs the real agent-skills plugins into Claude Code and Codex
-through small Harbor agent classes and checks that their hooks fire and
-that their skills load for the right prompts. The runner, the agent classes
-and the generic task are in `agent-skills/`; the hook and skill specs stay
-in agent-skills. `hooks-self.yml` runs it on this
-repository's own PRs that touch them.
+`weekly.yml` runs every test each Monday with agent-skills and lightcone-cli
+main, and `compare.yml` compares it with the last weekly run: it warns when a
+test that passed now fails, or when the agent took clearly more steps (the
+first sign of a skill that is out of date with the CLI). `harbor-self.yml`
+runs the workflow on this repository's own PRs; run it by hand to choose each
+input.

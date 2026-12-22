@@ -1,0 +1,99 @@
+name: Harbor self-test
+
+# A change to the runner, its tasks or its workflows runs the checks on its
+# own PR, against agent-skills main and lightcone-cli main. The big test runs
+# only when the change can affect it (a task under lightcone-cli/, the big
+# test's runner, the agent classes or the workflows). A manual run chooses
+# each input, and can compare with the last finished run of this workflow on
+# the same branch.
+
+on:
+  pull_request:
+    paths: [".github/**", "agent-skills/**", "lightcone-cli/**"]
+  push:
+    branches: [main]
+    paths: [".github/**", "agent-skills/**", "lightcone-cli/**"]
+  workflow_dispatch:
+    inputs:
+      skills_ref:
+        description: agent-skills branch, tag or commit to test
+        default: main
+      stack_ref:
+        description: lightcone-cli branch, tag or commit for the big test
+        default: main
+      big:
+        description: run the big test after the small tests pass
+        type: boolean
+        default: true
+      hooks:
+        description: the plugin's hooks on (off runs only the skill checks and the big test)
+        type: boolean
+        default: true
+      compare:
+        description: compare with this workflow's last finished run on this branch
+        type: boolean
+        default: false
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: harbor-self-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Unit tests of the runner's own helpers: no model, no key.
+  unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv run --no-project --with "pyyaml==6.0.2" python -m unittest discover -s agent-skills -p 'test_*.py' -v
+
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      big: ${{ steps.big.outputs.big }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: big
+        env:
+          EVENT: ${{ github.event_name }}
+          INPUT_BIG: ${{ inputs.big }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [ "$EVENT" = workflow_dispatch ]; then
+            big=$INPUT_BIG
+          elif git diff --name-only "$BASE" HEAD \
+              | grep -qE '^(lightcone-cli/|agent-skills/(run_task|harbor_runs|plugin_agents)\.py$|\.github/)'; then
+            big=true
+          else
+            big=false
+          fi
+          echo "big=$big" | tee -a "$GITHUB_OUTPUT"
+
+  harbor:
+    needs: [unit, changes]
+    uses: ./.github/workflows/harbor.yml
+    secrets:
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+    with:
+      tasks_ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      skills_ref: ${{ inputs.skills_ref || 'main' }}
+      stack_ref: ${{ inputs.stack_ref || 'main' }}
+      big: ${{ needs.changes.outputs.big == 'true' }}
+      hooks: ${{ github.event_name != 'workflow_dispatch' || inputs.hooks }}
+
+  compare:
+    needs: harbor
+    if: always() && inputs.compare
+    uses: ./.github/workflows/compare.yml
+    with:
+      tasks_ref: ${{ github.event.pull_request.head.sha || github.sha }}

@@ -8,7 +8,9 @@ Harbor's run() uses.
 
 Which plugin to install, and how the session may use tools, comes from the
 task: the hook-task image holds /opt/hook-test/agent.json, written by
-run_hooks.py from the spec test. So one agent class serves every test.
+run_hooks.py from the spec test. So one agent class serves every test. Any
+other task (the big test) names the plugin with the `plugin` agent kwarg,
+and the session keeps the harness's own tool settings.
 
 Run with PYTHONPATH pointing at this folder:
     harbor run -a plugin_agents:ClaudeCodePlugin ...
@@ -40,16 +42,22 @@ class PluginAgentMixin:
 
     _hook_test: dict[str, Any]
 
+    def __init__(self, *args, plugin: str | None = None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._plugin_kwarg = plugin
+        self._hook_test = {}
+
     async def _read_hook_test(self, environment) -> dict[str, Any]:
-        result = await environment.exec(command=f"cat {TEST_CONFIG}", user="root")
-        if result.return_code != 0 or not result.stdout:
-            raise RuntimeError(f"{TEST_CONFIG} is missing: the task is not a hook-task")
-        self._hook_test = json.loads(result.stdout)
+        """The hook-task's test config, or {} in any other task."""
+        result = await environment.exec(command=f"test -e {TEST_CONFIG} && cat {TEST_CONFIG}", user="root")
+        self._hook_test = json.loads(result.stdout) if result.return_code == 0 and result.stdout else {}
+        if not self.plugin:
+            raise RuntimeError(f"no plugin to install: {TEST_CONFIG} is missing and no `plugin` agent kwarg is set")
         return self._hook_test
 
     @property
-    def plugin(self) -> str:
-        return self._hook_test["plugin"]
+    def plugin(self) -> str | None:
+        return self._hook_test.get("plugin") or self._plugin_kwarg
 
     async def _upload_marketplace(self, environment) -> None:
         src_env = os.environ.get("AS_PLUGIN_SRC")
@@ -93,7 +101,7 @@ class ClaudeCodePlugin(PluginAgentMixin, ClaudeCode):
         )
 
     def _apply_test_tools(self, test: dict[str, Any]) -> None:
-        """Same tool limits as e2e-hooks.mjs gives a headless session.
+        """No limits outside a hook-task. In one, the same tool limits as e2e-hooks.mjs gives a headless session.
 
         e2e-hooks runs Claude with acceptEdits, so a test without allow_shell
         cannot use Bash; Harbor runs bypassPermissions, so Bash is denied
@@ -101,6 +109,8 @@ class ClaudeCodePlugin(PluginAgentMixin, ClaudeCode):
         file-editing tools are denied. runs_commands: e2e-hooks gives the
         session bypassPermissions and 10 turns, so no tool is denied.
         """
+        if not test:
+            return
         if test.get("runs_commands"):
             if self.options.max_turns is None:
                 self.options.max_turns = 10
@@ -146,7 +156,7 @@ class CodexPlugin(PluginAgentMixin, Codex):
 
     def _build_effective_config(self, openai_base_url=None):
         config = super()._build_effective_config(openai_base_url)
-        if getattr(self, "_hook_test", None):
+        if self.plugin:
             config.setdefault("marketplaces", {})[MARKET] = {
                 "source_type": "local",
                 "source": REMOTE_SRC,
