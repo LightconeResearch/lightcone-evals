@@ -27,8 +27,8 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-from harbor.agents.installed.claude_code import ClaudeCode
-from harbor.agents.installed.codex import Codex
+from harbor.agents.installed.claude_code import ClaudeCode, ClaudeCodeOptions
+from harbor.agents.installed.codex import Codex, CodexOptions
 
 MARKET = "lightcone-research"
 REMOTE_SRC = "/installed-agent/agent-skills"
@@ -37,14 +37,31 @@ TEST_CONFIG = "/opt/hook-test/agent.json"
 MARKETPLACE_PARTS = (".claude-plugin", ".agents", "plugins")
 
 
+class PluginOption:
+    """The `plugin` agent kwarg: which plugin to install outside a hook-task.
+
+    Harbor checks every agent kwarg against the agent's options model, so the
+    option is declared there. It has no CLI flag or env var of its own.
+    """
+
+    plugin: str | None = None
+
+
+class ClaudeCodePluginOptions(PluginOption, ClaudeCodeOptions):
+    pass
+
+
+class CodexPluginOptions(PluginOption, CodexOptions):
+    pass
+
+
 class PluginAgentMixin:
     """Shared steps: read the test config, upload the marketplace."""
 
     _hook_test: dict[str, Any]
 
-    def __init__(self, *args, plugin: str | None = None, **kwargs):
+    def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self._plugin_kwarg = plugin
         self._hook_test = {}
 
     async def _read_hook_test(self, environment) -> dict[str, Any]:
@@ -57,7 +74,7 @@ class PluginAgentMixin:
 
     @property
     def plugin(self) -> str | None:
-        return self._hook_test.get("plugin") or self._plugin_kwarg
+        return self._hook_test.get("plugin") or self.options.plugin
 
     async def _upload_marketplace(self, environment) -> None:
         src_env = os.environ.get("AS_PLUGIN_SRC")
@@ -79,6 +96,8 @@ class PluginAgentMixin:
 
 
 class ClaudeCodePlugin(PluginAgentMixin, ClaudeCode):
+    options_model = ClaudeCodePluginOptions
+
     @staticmethod
     def name() -> str:
         return "claude-code-plugin"
@@ -133,6 +152,8 @@ class CodexPlugin(PluginAgentMixin, Codex):
     """Codex keeps the plugin switch in $CODEX_HOME/config.toml. Harbor's
     configure() and run() rewrite that file, so the marketplace and plugin
     tables are merged back in through Harbor's config builder."""
+
+    options_model = CodexPluginOptions
 
     @staticmethod
     def name() -> str:
