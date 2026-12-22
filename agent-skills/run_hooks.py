@@ -203,6 +203,27 @@ def render_task(spec: dict, test: dict, dest: Path, kind: str) -> str:
     return name
 
 
+# Characters a model key is made of. GitHub masks a secret in the log only
+# where its whole value appears, so a cut must not keep part of a key.
+KEY_CHAR = "[A-Za-z0-9_-]"
+
+
+def cut_head(text: str, size: int) -> str:
+    """The first `size` characters of `text`, without a key-like word that the cut splits."""
+    if len(text) <= size:
+        return text
+    head = text[:size]
+    return re.sub(f"{KEY_CHAR}+$", "", head) if re.match(KEY_CHAR, text[size]) else head
+
+
+def cut_tail(text: str, size: int) -> str:
+    """The last `size` characters of `text`, without a key-like word that the cut splits."""
+    if len(text) <= size:
+        return text
+    tail = text[-size:]
+    return re.sub(f"^{KEY_CHAR}+", "", tail) if re.match(KEY_CHAR, text[-size - 1]) else tail
+
+
 def short_error(message: str, head: int = 200, tail: int = 300) -> str:
     """Cut a trial's exception message to its start and the end of the failed
     command's output.
@@ -212,17 +233,18 @@ def short_error(message: str, head: int = 200, tail: int = 300) -> str:
     empty stream. The cause (for example agy's AGY_ERROR line or a rate-limit
     record) is at the end of whichever stream holds it, so a plain head cut
     hides it. Prefer the stderr tail, else the stdout tail, on one line so it
-    stays inside its list item in the summary.
+    stays inside its list item in the summary. The tail can hold the end of a
+    tool's output (an agent's JSON event stream), so no cut keeps part of a key.
     """
     first, sep, rest = message.partition("\nstdout: ")
     if not sep:
-        return message[: head + tail]
+        return " ".join(cut_head(message, head + tail).split())
     stdout, _, stderr = rest.partition("\nstderr: ")
-    text = first.splitlines()[0][:head] if first else ""
+    text = cut_head(first.splitlines()[0], head) if first else ""
     for name, stream in (("stderr", stderr), ("stdout", stdout)):
         stream = stream.strip()
         if stream and stream != "None":
-            return f"{text} ... {name} ends: {' '.join(stream[-tail:].split())}"
+            return f"{text} ... {name} ends: {' '.join(cut_tail(stream, tail).split())}"
     return text
 
 
