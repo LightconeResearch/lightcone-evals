@@ -25,13 +25,6 @@ def run(*command: str) -> str:
     return subprocess.run(command, check=True, capture_output=True, text=True).stdout
 
 
-def without_requests(spec: dict) -> dict:
-    """The spec with no resource request on the recipes the task asks to size."""
-    for output in MEASURED:
-        spec["outputs"][output]["recipe"].pop("resources", None)
-    return spec
-
-
 def peak_memory_mb() -> dict[str, float]:
     """Run each recipe in a copy of the project and read its peak memory."""
     commands = {result.output: result.command for result in api.resolve().results}
@@ -43,7 +36,8 @@ def peak_memory_mb() -> dict[str, float]:
         path = f"{Path('.venv/bin').resolve()}:{os.environ['PATH']}"
         for output in MEASURED:
             recipe = subprocess.Popen(
-                commands[f"outputs.{output}"], shell=True, cwd=folder, env={**os.environ, "PATH": path}
+                commands[f"outputs.{output}"], shell=True, cwd=folder,
+                env={**os.environ, "PATH": path}, stdout=subprocess.DEVNULL,
             )
             _, status, usage = os.wait4(recipe.pid, 0)
             assert status == 0, f"the recipe of {output} failed"
@@ -55,8 +49,8 @@ def requests_declared() -> None:
     """Each recipe declares what it needs, and nothing else in the spec changed."""
     spec = yaml.safe_load(Path("astra.yaml").read_text())
     seed = run("git", "rev-list", "--max-parents=0", "HEAD").strip()
-    declared = {output: spec["outputs"][output]["recipe"]["resources"] for output in MEASURED}
-    assert without_requests(spec) == yaml.safe_load(run("git", "show", f"{seed}:astra.yaml")), (
+    declared = {output: spec["outputs"][output]["recipe"].pop("resources") for output in MEASURED}
+    assert spec == yaml.safe_load(run("git", "show", f"{seed}:astra.yaml")), (
         "astra.yaml changed beyond the three requests"
     )
     reported = json.loads(Path("compute-report.json").read_text())["peak_memory_mb"]

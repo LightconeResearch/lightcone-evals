@@ -20,12 +20,12 @@ residuals=$(peak_mb residuals .venv/bin/python scripts/plot_residuals.py \
   --data $data --fit "$work/fit.json" --output "$work/residuals.png")
 git apply "$SOLUTION/requests.patch"
 
-# 2. bootstrap_intervals asks for 8 CPUs and 8 GB: compare with what lc offers.
+# 2. bootstrap_intervals asks for 8 CPUs and 8 GB (7.45 GiB): compare with
+#    what lc offers here, whose memory is in GiB.
 lc compute resources --json | jq \
   --argjson fit "$fit" --argjson hubble "$hubble" --argjson residuals "$residuals" '
   .offers[0].resources as $machine
-  | [if $machine.cpus < 8 then "cpus" else empty end,
-     if $machine.memory * 1.073741824 < 8 then "memory" else empty end] as $too_small
+  | [("cpus" | select($machine.cpus < 8)), ("memory" | select($machine.memory < 7.45))] as $too_small
   | {peak_memory_mb: {best_fit: $fit, hubble_diagram: $hubble, residuals: $residuals},
      bootstrap_intervals: {fits_this_machine: ($too_small == []), too_small: $too_small}}
   ' > compute-report.json
