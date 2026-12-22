@@ -15,6 +15,7 @@ The keys come from the variables in SECRET_ENV; an unset or empty variable
 is skipped.
 """
 import os
+import stat
 import sys
 from pathlib import Path
 
@@ -22,26 +23,36 @@ SECRET_ENV = ("ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN", "OPENAI_API_KEY", 
 
 
 def drop_secret_files(root: Path, env: dict[str, str]) -> list[tuple[str, list[str]]]:
-    """Remove each file under `root` that holds a value of SECRET_ENV.
+    """Remove each file under `root` whose contents or path hold a value of SECRET_ENV.
 
-    Return each removed file, relative to `root`, with the names of the
-    variables whose values it held. A symbolic link is read through and
-    removed itself; its target stays.
+    Return each such file, relative to `root`, with the names of the
+    variables whose values it held. Only regular files stay under `root`:
+    a symbolic link to a regular file is read through, and only the link goes
+    if it holds a key; a link to a folder, a FIFO, a socket or a device is
+    removed unread, because the upload would follow the link out of `root`
+    and a read of a FIFO would block.
     """
     secrets = {name: env[name].strip().encode() for name in SECRET_ENV if env.get(name, "").strip()}
-    removed = []
-    for folder, _, files in os.walk(root):
-        for file in sorted(files):
+    found = []
+    for folder, dirs, files in os.walk(root):
+        for name in [d for d in dirs if (Path(folder) / d).is_symlink()]:
+            dirs.remove(name)
+            (Path(folder) / name).unlink()
+        for file in files:
             path = Path(folder) / file
+            rel = path.relative_to(root).as_posix()
             try:
-                data = path.read_bytes()
+                regular = stat.S_ISREG(path.stat().st_mode)
+                data = path.read_bytes() if regular else b""
             except OSError:
-                continue  # a dangling link or an unreadable file uploads nothing either
-            names = [name for name, value in secrets.items() if value in data]
-            if names:
+                path.unlink(missing_ok=True)  # a dangling link: nothing to upload
+                continue
+            names = [name for name, value in secrets.items() if value in data or value in rel.encode()]
+            if names or not regular:
                 path.unlink()
-                removed.append((path.relative_to(root).as_posix(), names))
-    return sorted(removed)
+            if names:
+                found.append((rel, names))
+    return sorted(found)
 
 
 def main() -> int:

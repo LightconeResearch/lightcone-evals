@@ -41,6 +41,26 @@ class DropSecretFiles(unittest.TestCase):
         self.assertEqual(removed, [("trial/link.txt", ["OPENAI_API_KEY"])])
         self.assertTrue(target.exists())
 
+    def test_a_key_in_a_path_removes_the_file(self):
+        (self.root / "trial" / KEY).mkdir()
+        self.write(f"trial/{KEY}/clean.txt", "clean")
+        removed = d.drop_secret_files(self.root, {"OPENAI_API_KEY": KEY})
+        self.assertEqual(removed, [(f"trial/{KEY}/clean.txt", ["OPENAI_API_KEY"])])
+
+    def test_a_fifo_is_removed_unread(self):
+        fifo = self.root / "trial" / "pipe"
+        os.mkfifo(fifo)
+        self.assertEqual(d.drop_secret_files(self.root, {"OPENAI_API_KEY": KEY}), [])  # returns, no block
+        self.assertFalse(fifo.exists())
+
+    def test_a_link_to_a_folder_is_removed_unfollowed(self):
+        outside = Path(tempfile.mkdtemp())
+        (outside / "secret.txt").write_text(KEY)
+        (self.root / "trial" / "out").symlink_to(outside, target_is_directory=True)
+        self.assertEqual(d.drop_secret_files(self.root, {"OPENAI_API_KEY": KEY}), [])
+        self.assertFalse((self.root / "trial" / "out").exists())
+        self.assertTrue((outside / "secret.txt").exists())
+
     def test_main_names_the_file_and_variable_never_the_value_and_fails(self):
         self.write("trial/agent/log.txt", f"key {KEY}\n")
         out = io.StringIO()

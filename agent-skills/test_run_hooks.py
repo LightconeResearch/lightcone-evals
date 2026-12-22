@@ -2,11 +2,7 @@ import unittest
 
 import run_hooks as r
 
-KEY = "sk-ant-api03-" + "Qx9" * 30  # a made-up key, never a real one
-
-
-def pieces(text, size=8):
-    return {text[i:i + size] for i in range(len(text) - size + 1)}
+KEY = "sk-ant-oat01-" + "Qx9/+.=" * 10  # a made-up token, never a real one
 
 
 class ShortError(unittest.TestCase):
@@ -14,18 +10,16 @@ class ShortError(unittest.TestCase):
         end = " AGY_ERROR: quota exhausted"
         message = f"Command failed (exit 1): agy run\nstdout: tool said {KEY}{end}\nstderr: None"
         out = r.short_error(message, tail=len(end) + 40)  # the cut lands inside the key
-        self.assertIn("AGY_ERROR: quota exhausted", out)
-        self.assertFalse(any(p in out for p in pieces(KEY)), out)
+        self.assertEqual(out, "Command failed (exit 1): agy run ... stdout ends: AGY_ERROR: quota exhausted")
 
     def test_a_key_split_by_the_head_cut_is_dropped(self):
         message = f"error near {KEY} and more text"
         out = r.short_error(message, head=10, tail=20)  # head + tail ends inside the key
-        self.assertTrue(out.startswith("error near"), out)
-        self.assertFalse(any(p in out for p in pieces(KEY)), out)
+        self.assertEqual(out, "error near")
 
     def test_a_whole_key_stays_whole_for_github_to_mask(self):
         message = f"Command failed (exit 1): x\nstdout: {KEY} done\nstderr: None"
-        self.assertIn(KEY, r.short_error(message))
+        self.assertEqual(r.short_error(message), f"Command failed (exit 1): x ... stdout ends: {KEY} done")
 
     def test_stderr_comes_before_stdout_and_none_is_empty(self):
         message = "Command failed (exit 2): x\nstdout: out text\nstderr: err text"

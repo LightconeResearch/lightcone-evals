@@ -203,13 +203,14 @@ def render_task(spec: dict, test: dict, dest: Path, kind: str) -> str:
     return name
 
 
-# Characters a model key is made of. GitHub masks a secret in the log only
-# where its whole value appears, so a cut must not keep part of a key.
-KEY_CHAR = "[A-Za-z0-9_-]"
+# GitHub masks a secret in the log only where its whole value appears, so a
+# cut must not keep part of a key. A key is one word: any run of characters
+# other than white space (a token can hold ".", "/", "+" or "=").
+KEY_CHAR = r"\S"
 
 
 def cut_head(text: str, size: int) -> str:
-    """The first `size` characters of `text`, without a key-like word that the cut splits."""
+    """The first `size` characters of `text`, without a word that the cut splits."""
     if len(text) <= size:
         return text
     head = text[:size]
@@ -217,7 +218,7 @@ def cut_head(text: str, size: int) -> str:
 
 
 def cut_tail(text: str, size: int) -> str:
-    """The last `size` characters of `text`, without a key-like word that the cut splits."""
+    """The last `size` characters of `text`, without a word that the cut splits."""
     if len(text) <= size:
         return text
     tail = text[-size:]
