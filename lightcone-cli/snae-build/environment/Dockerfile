@@ -2,7 +2,7 @@ FROM python:3.12-slim
 
 # CI's materialize.sh rewrites this line to pin the stack under test
 # (stack_ref). Keep the exact "ARG LIGHTCONE_COMMIT=" spelling.
-ARG LIGHTCONE_COMMIT=cd7c5399c43d591998f4cee774865d4e93099899
+ARG LIGHTCONE_COMMIT=94aa6f6e89ffef3a00a68ba3c6c0dc910b73015d
 
 # lc scrubs ambient UV_* settings from recipe environments, except these two
 # (see lightcone/engine/project.py): a shared managed interpreter and a
@@ -27,13 +27,11 @@ RUN python -m pip install --no-cache-dir uv==0.12.13 \
 # lc (whose entry points mirror the git-annex executables, so `git add` of
 # annexed files works) and astra, installed the way a user installs them —
 # `uv tool install` — but linked system-wide so every user sees the same
-# tools. astra is pinned to the version this lightcone-cli depends on.
+# tools. astra comes from lc's own environment, so the astra-tools and
+# astra-spec that check the spec are the ones this lightcone-cli runs on.
 RUN UV_TOOL_DIR=/opt/uv-tools UV_TOOL_BIN_DIR=/usr/local/bin \
-    uv tool install --python 3.12 \
-        "git+https://github.com/LightconeResearch/lightcone-cli.git@${LIGHTCONE_COMMIT}" \
-    && UV_TOOL_DIR=/opt/uv-tools UV_TOOL_BIN_DIR=/usr/local/bin \
-    uv tool install --python 3.12 \
-        "astra-tools==$(/opt/uv-tools/lightcone-cli/bin/python -c 'import importlib.metadata as m; print(m.version("astra-tools"))')"
+    uv tool install --python 3.12 --with-executables-from astra-tools \
+        "git+https://github.com/LightconeResearch/lightcone-cli.git@${LIGHTCONE_COMMIT}"
 
 # A git identity for whoever commits (the agent is told to; the engine
 # commits every output), and root reading the agent-owned repo in the
@@ -44,16 +42,13 @@ RUN git config --system user.name "Lightcone Eval" \
     && git config --system --add safe.directory '*'
 
 # Scaffold the project exactly as lightcone-cli's own eval does: `lc init`,
-# the task seed overlaid, the universe regenerated from the seed spec's
-# defaults, then a clean seed commit (lc materialize refuses a dirty tree).
+# the task seed overlaid, then a clean seed commit (lc materialize refuses a
+# dirty tree).
 # No scientific dependencies are pre-seeded — declaring them (`uv add`) is
 # part of what the task measures.
 RUN lc init /root/snae-build
 COPY seed/ /root/snae-build/
 RUN cd /root/snae-build \
-    && rm -f universes/baseline.yaml \
-    && astra universe generate -n baseline \
-        -d 'Default configuration using standard practices' \
     && git add -A \
     && git commit -q -m 'Seed the eval task'
 

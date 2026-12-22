@@ -3,7 +3,7 @@ artifacts = []
 
 [task]
 name = "lightcone/snae-build"
-version = "0.3.0"
+version = "0.4.0"
 description = "Build a seeded ASTRA analysis end to end with lightcone-cli: complete the deliberately incomplete spec, write the recipe scripts, declare dependencies, materialize every output through the engine, and prepare the project for publication."
 keywords = ["astronomy", "lightcone-cli", "astra", "build-from-scratch", "naive-usage", "provenance"]
 [[task.authors]]
@@ -14,16 +14,18 @@ email = "dkn16@foxmail.com"
 category = "natural-science"
 difficulty = "medium"
 # Ported from lightcone-cli's own PR eval (.github/workflows/eval.yml +
-# evals/tasks/snae at the pinned commit): same seed, same gate, oracle-gated
-# and agent-agnostic. The prompt is deliberately NOT upstream's evals/prompt.md
-# (a ~160-line CLI manual): it is what a user would type, so how to drive lc
-# and astra must come from the skills or the CLIs' own help — which is what
-# makes the skills-on vs skills-off comparison mean something.
-# One line beyond it says the run is unattended: an agent that stops to ask
-# a question ends the trial, and that is a fact about the harness, not a
-# hint about lc.
+# evals/tasks/snae at the pinned commit): same analysis, same gate plus a
+# license, oracle-gated and agent-agnostic. Upstream's seed is complete;
+# this one leaves out each output's format, templated command and full
+# inputs/decisions, for the agent to work out. The prompt is deliberately
+# NOT upstream's evals/prompt.md (a ~160-line CLI manual): it is what a user
+# would type, so how to drive lc and astra must come from the skills or the
+# CLIs' own help — which is what makes the skills-on vs skills-off
+# comparison mean something. One line beyond it says the run is unattended:
+# an agent that stops to ask a question ends the trial, and that is a fact
+# about the harness, not a hint about lc.
 source_format = "lightcone-cli-eval"
-source_commit = "cd7c5399c43d591998f4cee774865d4e93099899"
+source_commit = "94aa6f6e89ffef3a00a68ba3c6c0dc910b73015d"
 
 [verifier]
 timeout_sec = 600.0
