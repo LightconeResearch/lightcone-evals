@@ -5,7 +5,8 @@
 #   spec_valid        0.25  astra validate astra.yaml passes
 #   outputs_current   0.50  fraction of planned results `ok` in lc status --json
 #   publication_ready 0.25  lc materialize --check is up to date with >=1
-#                           unchanged result, and the commit declares a license
+#                           unchanged result, and the commit declares the MIT
+#                           license that instruction.md names
 # Two facts about how the agent got there ride along unweighted, read from
 # the ATIF trajectory Harbor syncs to /logs/agent before verification, and
 # only when there is one (the oracle has none):
@@ -56,7 +57,9 @@ try:
 except Exception:
     sys.exit(1)
 built = report.get("up_to_date") and len(report.get("unchanged") or []) > 0
-sys.exit(0 if built and isinstance(license, str) and license.strip() else 1)
+# SPDX identifiers are case-insensitive.
+mit = isinstance(license, str) and license.strip().upper() == "MIT"
+sys.exit(0 if built and mit else 1)
 PY
   then
     publication_ready=1.0

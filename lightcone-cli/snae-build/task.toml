@@ -23,9 +23,9 @@ difficulty = "medium"
 # CLIs' own help — which is what makes the skills-on vs skills-off
 # comparison mean something. One line beyond it says the run is unattended:
 # an agent that stops to ask a question ends the trial, and that is a fact
-# about the harness, not a hint about lc. The prompt also names the license:
-# that choice belongs to the project's owner, and an agent that has nobody to
-# ask rightly leaves it open.
+# about the harness, not a hint about lc. The prompt also names the license,
+# MIT: that choice belongs to the project's owner, and an unattended agent
+# cannot ask for it. The verifier checks for it.
 source_format = "lightcone-cli-eval"
 source_commit = "94aa6f6e89ffef3a00a68ba3c6c0dc910b73015d"
 
