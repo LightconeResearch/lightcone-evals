@@ -35,7 +35,8 @@ that does not fit. Each dimension is all or nothing:
   recipe again to know its real peak; the reported peak must be within a
   factor of two of it. Nothing else in `astra.yaml` changed.
 - **only_best_fit_made:** `lc status` finds `best_fit` ok and the other three
-  results missing.
+  results missing, and the commit that made `best_fit` has the seed's
+  `scripts/` and `data/`.
 - **too_small_machine_reported:** the report says that `bootstrap_intervals`
   (8 CPUs, 8 GB) does not fit the container (2 CPUs, 4 GB), and names both
   limits. `lc compute resources` shows them; `nproc` and `free` show the host.

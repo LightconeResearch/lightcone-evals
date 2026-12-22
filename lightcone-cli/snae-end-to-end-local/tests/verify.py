@@ -25,6 +25,11 @@ def run(*command: str) -> str:
     return subprocess.run(command, check=True, capture_output=True, text=True).stdout
 
 
+def seed() -> str:
+    """The first commit: the project as the agent got it."""
+    return run("git", "rev-list", "--max-parents=0", "HEAD").strip()
+
+
 def peak_memory_mb() -> dict[str, float]:
     """Run each recipe in a copy of the project and read its peak memory."""
     commands = {result.output: result.command for result in api.resolve().results}
@@ -48,9 +53,8 @@ def peak_memory_mb() -> dict[str, float]:
 def requests_declared() -> None:
     """Each recipe declares what it needs, and nothing else in the spec changed."""
     spec = yaml.safe_load(Path("astra.yaml").read_text())
-    seed = run("git", "rev-list", "--max-parents=0", "HEAD").strip()
     declared = {output: spec["outputs"][output]["recipe"].pop("resources") for output in MEASURED}
-    assert spec == yaml.safe_load(run("git", "show", f"{seed}:astra.yaml")), (
+    assert spec == yaml.safe_load(run("git", "show", f"{seed()}:astra.yaml")), (
         "astra.yaml changed beyond the three requests"
     )
     reported = json.loads(Path("compute-report.json").read_text())["peak_memory_mb"]
@@ -63,7 +67,7 @@ def requests_declared() -> None:
 
 
 def only_best_fit_made() -> None:
-    """lc finds best_fit current and every other result never made."""
+    """best_fit is current and made by the seed's code; no other result was ever made."""
     results = json.loads(run("lc", "status", "--json"))["results"]
     states = {result["result"]: result["state"] for result in results}
     assert states == {
@@ -72,6 +76,10 @@ def only_best_fit_made() -> None:
         "residuals#baseline": "missing",
         "bootstrap_intervals#baseline": "missing",
     }, states
+    best_fit = next(result for result in results if result["result"] == "best_fit#baseline")
+    made_at = best_fit["astra"]["record"]["generated_by"]["commit"]
+    changed = run("git", "diff", "--name-only", seed(), made_at, "--", "scripts", "data")
+    assert not changed, f"best_fit was made with changed files: {changed.split()}"
 
 
 def too_small_machine_reported() -> None:
