@@ -18,6 +18,8 @@ the rest:
 run_hooks.py        # renders one Harbor task per spec test, runs it, reports
 resolve_spec.mjs    # fills the spec's tool pins with agent-skills' own lib.mjs
 plugin_agents.py    # Harbor agents that install the real plugin
+drop_secret_files.py  # removes any job file that holds a model key, before upload
+test_*.py           # unit tests of the helpers (no model, no key)
 hook-task/          # the generic hook task: image, task.toml, verifier
 ```
 
@@ -56,6 +58,12 @@ hook-task/          # the generic hook task: image, task.toml, verifier
 
 - **Retries.** A test with `attempts: N` runs again, up to N times, until it
   passes. A session is stochastic; real dispatch breakage fails every try.
+- **Public output.** The CI log and the job artifact of a public repository
+  can be read by any signed-in GitHub user. GitHub masks a key in the log
+  only where its whole value appears, so no cut in the report keeps part of
+  a key. GitHub does not look inside artifacts, so `drop_secret_files.py`
+  removes each job file that holds a model key before the upload, names the
+  file and the variable (never the value), and fails the leg.
 
 ## Run it
 

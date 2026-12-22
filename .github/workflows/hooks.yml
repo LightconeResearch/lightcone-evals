@@ -109,6 +109,17 @@ jobs:
           uv run --no-project --with "pyyaml==$PYYAML_VERSION" python evals/agent-skills/run_hooks.py \
             --agent-skills agent-skills --harness "$HARNESS" --model "$MODEL" --out "jobs/${{ matrix.name }}"
 
+      # Any signed-in GitHub user can download an artifact of a public
+      # repository, and GitHub masks secrets in the log only, not in files.
+      # A file that holds a model key is removed, and the leg fails.
+      - name: Keep model keys out of the artifact
+        if: always()
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: python3 evals/agent-skills/drop_secret_files.py "jobs/${{ matrix.name }}"
+
       - uses: actions/upload-artifact@v4
         if: always()
         with:
