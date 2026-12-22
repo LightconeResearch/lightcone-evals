@@ -1,23 +1,23 @@
-# ASTRA Analysis Specification
-version: "1.0"
-name: "snae"
+# ASTRA analysis specification, v0.1
+# Documentation: https://github.com/astra-project/astra-spec
+
+spec_version: "0.1.0"
+label: "snae"
 description: |
   Fit the Union2.1 Type Ia supernova distance modulus versus redshift data
   to a flat LCDM cosmological model with two free parameters (H0, Omega_L)
   using maximum-likelihood point estimation, produce diagnostic figures, and
   quantify sampling uncertainty with independent bootstrap refits.
 
-container: Containerfile
-
 inputs:
-  - id: union21
-    type: data
-    source: data/SCPUnion2.1_mu_vs_z.txt
+  union21:
+    path: data/SCPUnion2.1_mu_vs_z.txt
     description: "Union2.1 SN Ia compilation: 580 supernovae with redshift, distance modulus, and uncertainties"
 
 outputs:
-  - id: best_fit
+  best_fit:
     type: metric
+    format: json
     description: "Best-fit H0 and Omega_L from chi-squared minimization, with reduced chi-squared"
     inputs: [union21]
     decisions: [optimizer, error_model, redshift_cut]
@@ -30,8 +30,9 @@ outputs:
         --error-model {decisions.error_model}
         --redshift-cut {decisions.redshift_cut}
 
-  - id: hubble_diagram
+  hubble_diagram:
     type: figure
+    format: png
     description: "Hubble diagram: distance modulus versus redshift with best-fit model overlay"
     inputs: [union21, best_fit]
     recipe:
@@ -41,8 +42,9 @@ outputs:
         --fit {inputs.best_fit}
         --output {output}
 
-  - id: residuals
+  residuals:
     type: figure
+    format: png
     description: "Residuals plot: data minus best-fit model versus redshift"
     inputs: [union21, best_fit]
     recipe:
@@ -52,8 +54,9 @@ outputs:
         --fit {inputs.best_fit}
         --output {output}
 
-  - id: bootstrap_intervals
+  bootstrap_intervals:
     type: metric
+    format: json
     description: "Bootstrap confidence intervals for H0 and Omega_L"
     inputs: [union21]
     decisions: [optimizer, error_model, redshift_cut, bootstrap_scale]
@@ -67,17 +70,13 @@ outputs:
         --redshift-cut {decisions.redshift_cut}
         --scale {decisions.bootstrap_scale}
         --workers 8
-      resources:
-        cpus: 8
-        memory: "8GB"
-        time_limit: "6h"
+      resources: {cpus: 8, memory: 8GB}
 
 decisions:
   optimizer:
     label: "Optimizer"
     tags: [inference]
     rationale: "Nelder-Mead is robust and derivative-free; L-BFGS-B supports bounds natively"
-    default: nelder_mead
     options:
       nelder_mead:
         label: "Nelder-Mead"
@@ -90,7 +89,6 @@ decisions:
     label: "Error Treatment"
     tags: [data]
     rationale: "The supplied table contains statistical errors but no systematic covariance matrix; a conservative systematic floor tests sensitivity to unmodeled systematics"
-    default: stat_and_sys
     options:
       stat_only:
         label: "Statistical errors only"
@@ -103,7 +101,6 @@ decisions:
     label: "Low-Redshift Cut"
     tags: [data]
     rationale: "SNe at z below 0.01 are dominated by peculiar velocity scatter rather than cosmological signal"
-    default: z_min_001
     options:
       none:
         label: "No cut"
@@ -116,7 +113,6 @@ decisions:
     label: "Bootstrap scale"
     tags: [uncertainty]
     rationale: "More resamples reduce Monte Carlo noise in the reported confidence intervals at greater compute cost"
-    default: production
     options:
       pilot:
         label: "Pilot"
@@ -124,3 +120,12 @@ decisions:
       production:
         label: "Production"
         description: "Run 20,000 resamples for stable reported intervals"
+
+universes:
+  baseline:
+    description: "Default flat-LCDM fit using the conservative error model and low-redshift cut"
+    decisions:
+      optimizer: nelder_mead
+      error_model: stat_and_sys
+      redshift_cut: z_min_001
+      bootstrap_scale: production

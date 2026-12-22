@@ -11,7 +11,7 @@ remains the place for cross-model benchmark runs.
 ```
 template/        # copyable Harbor 1.4 task template (see template/README.md)
 lightcone-cli/   # tasks targeting the lightcone-cli stack
-  snae-end-to-end-local/   # exam-like: estimate, run one boundary, classify (older lc pin)
+  snae-end-to-end-local/   # judgement: size recipes, make one result, leave a job that does not fit
   snae-build/              # naive-usage: build a seeded spec end to end (lightcone-cli's own eval, ported)
 ```
 

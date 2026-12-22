@@ -1,0 +1,26 @@
+--- a/astra.yaml
++++ b/astra.yaml
+@@ -29,6 +29,7 @@
+         --optimizer {decisions.optimizer}
+         --error-model {decisions.error_model}
+         --redshift-cut {decisions.redshift_cut}
++      resources: {cpus: 1, memory: 512MB}
+ 
+   hubble_diagram:
+     type: figure
+@@ -41,6 +42,7 @@
+         --data {inputs.union21}
+         --fit {inputs.best_fit}
+         --output {output}
++      resources: {cpus: 1, memory: 512MB}
+ 
+   residuals:
+     type: figure
+@@ -53,6 +55,7 @@
+         --data {inputs.union21}
+         --fit {inputs.best_fit}
+         --output {output}
++      resources: {cpus: 1, memory: 512MB}
+ 
+   bootstrap_intervals:
+     type: metric

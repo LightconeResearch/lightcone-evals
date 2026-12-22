@@ -21,7 +21,7 @@ from scipy.optimize import minimize
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("--data", required=True)
-    parser.add_argument("--output", required=True)
+    parser.add_argument("--output", required=True, help="the output file, results/<universe>/best_fit.json")
     parser.add_argument("--optimizer", choices=("nelder_mead", "l_bfgs_b"), required=True)
     parser.add_argument("--error-model", choices=("stat_only", "stat_and_sys"), required=True)
     parser.add_argument("--redshift-cut", choices=("none", "z_min_001"), required=True)
@@ -63,10 +63,6 @@ def main() -> None:
     h0, omega_l = (float(value) for value in result.x)
     chi2 = float(result.fun)
     degrees_of_freedom = int(redshift.size - 2)
-    model_mu = distance_modulus(redshift, h0, omega_l)
-
-    output_dir = Path(args.output)
-    output_dir.mkdir(parents=True, exist_ok=True)
     summary = {
         "H0_km_s_Mpc": h0,
         "Omega_L": omega_l,
@@ -82,17 +78,12 @@ def main() -> None:
         "optimization_evaluations": int(result.nfev),
         "optimization_message": str(result.message),
     }
-    with (output_dir / "best_fit.json").open("w", encoding="utf-8") as stream:
+
+    # An output is exactly one file — the path the engine passed as {output}.
+    output = Path(args.output)
+    with output.open("w", encoding="utf-8") as stream:
         json.dump(summary, stream, indent=2, sort_keys=True)
         stream.write("\n")
-
-    np.savetxt(
-        output_dir / "fitted_model.csv",
-        np.column_stack((redshift, observed_mu, model_mu, observed_mu - model_mu, sigma_mu)),
-        delimiter=",",
-        header="redshift,observed_mu,model_mu,residual_mu,sigma_mu",
-        comments="",
-    )
     print(json.dumps(summary, sort_keys=True))
 
 

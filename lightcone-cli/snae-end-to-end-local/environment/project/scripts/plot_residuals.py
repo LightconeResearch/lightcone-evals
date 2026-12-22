@@ -4,7 +4,6 @@
 from __future__ import annotations
 
 import argparse
-from pathlib import Path
 
 import matplotlib
 
@@ -16,8 +15,8 @@ from cosmology import distance_modulus, effective_error, load_fit, load_union21,
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("--data", required=True)
-    parser.add_argument("--fit", required=True)
-    parser.add_argument("--output", required=True)
+    parser.add_argument("--fit", required=True, help="the best_fit output file (json)")
+    parser.add_argument("--output", required=True, help="the output file, results/<universe>/residuals.png")
     return parser.parse_args()
 
 
@@ -51,9 +50,7 @@ def main() -> None:
     axis.set_title("Union2.1 flat-ΛCDM residuals")
     axis.grid(alpha=0.2)
 
-    output_dir = Path(args.output)
-    output_dir.mkdir(parents=True, exist_ok=True)
-    figure.savefig(output_dir / "residuals.png", dpi=180)
+    figure.savefig(args.output, dpi=180)
     plt.close(figure)
 
 

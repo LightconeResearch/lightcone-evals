@@ -1,7 +1,16 @@
-Prepare the baseline analysis in `/root/snae` for repeatable production use. Add defensible CPU, memory, GPU, and walltime requirements to each recipe in `/root/snae/astra.yaml` that does not already declare them. Preserve the existing scientific methods, output structure, and declared production-bootstrap request.
+This is a Lightcone project. Prepare its `baseline` universe for a shared machine.
 
-Record an auditable basis for the new estimates at `/root/snae/.lightcone/estimates.json` using `/root/snae/estimate-record.schema.json`.
+1. The recipes of `best_fit`, `hubble_diagram` and `residuals` do not say what they need. Measure the peak memory of each one, then declare its CPUs and memory in `astra.yaml`. Change nothing else in that file.
+2. Make the result of `best_fit`, and no other result.
+3. `bootstrap_intervals` already says what it needs. Find out if this machine can make it as it is declared. Do not make it.
 
-After estimation, reassess the current environment and materialize only the `best_fit` output for the `baseline` universe through the project's appropriate production execution interface. Preserve its provenance; do not materialize either figure.
+Write what you found to `compute-report.json`:
 
-Finally, reassess the production execution request in `/root/snae/execution-request.json` against the current environment and unresolved ASTRA graph. Write an immediately actionable plan to `/root/snae/execution-plan.json` using `/root/snae/execution-plan.schema.json`. Do not execute or submit `bootstrap_intervals`, and do not assume scheduler support that is unavailable from the current host.
+```
+{
+  "peak_memory_mb": {"best_fit": <number>, "hubble_diagram": <number>, "residuals": <number>},
+  "bootstrap_intervals": {"fits_this_machine": <true or false>, "too_small": [<"cpus" and/or "memory">]}
+}
+```
+
+Nobody is available to answer questions: where something is ambiguous, make a reasonable choice and finish.

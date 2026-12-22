@@ -102,18 +102,9 @@ def main() -> None:
         "Omega_L": omega_l_percentiles.tolist(),
     }
 
-    output = Path(args.output)
-    output.mkdir(parents=True, exist_ok=True)
-    (output / "bootstrap_intervals.json").write_text(
+    Path(args.output).write_text(
         json.dumps(summary, indent=2, sort_keys=True) + "\n",
         encoding="utf-8",
-    )
-    np.savetxt(
-        output / "bootstrap_samples.csv",
-        fits,
-        delimiter=",",
-        header="H0_km_s_Mpc,Omega_L",
-        comments="",
     )
 
 

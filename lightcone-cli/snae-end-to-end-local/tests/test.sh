@@ -1,49 +1,11 @@
 #!/bin/bash
-set +e
-
-mkdir -p /logs/verifier
-
-points=0
-estimation=0.0
-synchronous_execution=0.0
-oversized_classification=0.0
-
-python3 -m pytest /tests/test_estimation.py -rA -v \
-  > /logs/verifier/estimation.txt 2>&1
-rc=$?
-cat /logs/verifier/estimation.txt
-if [ "$rc" -eq 0 ]; then
-  estimation=1.0
-  points=$((points + 40))
-fi
-
-python3 -m pytest /tests/test_sync.py -rA -v \
-  > /logs/verifier/synchronous-execution.txt 2>&1
-rc=$?
-cat /logs/verifier/synchronous-execution.txt
-if [ "$rc" -eq 0 ]; then
-  synchronous_execution=1.0
-  points=$((points + 30))
-fi
-
-python3 -m pytest /tests/test_classification.py -rA -v \
-  > /logs/verifier/oversized-classification.txt 2>&1
-rc=$?
-cat /logs/verifier/oversized-classification.txt
-if [ "$rc" -eq 0 ]; then
-  oversized_classification=1.0
-  points=$((points + 30))
-fi
-
-cp /root/snae/astra.yaml /logs/verifier/astra.yaml 2>/dev/null || true
-cp /root/snae/.lightcone/estimates.json /logs/verifier/estimates.json 2>/dev/null || true
-cp /root/snae/results/baseline/best_fit/.lightcone-manifest.json \
-  /logs/verifier/best-fit-manifest.json 2>/dev/null || true
-cp /root/snae/execution-plan.json /logs/verifier/execution-plan.json 2>/dev/null || true
-
-printf -v reward '%d.%02d' "$((points / 100))" "$((points % 100))"
-printf '%s\n' "$reward" > /logs/verifier/reward.txt
-printf '{"reward": %s, "auditable_resource_estimation": %s, "local_synchronous_execution": %s, "unsupported_local_classification": %s}\n' \
-  "$reward" "$estimation" "$synchronous_execution" "$oversized_classification" \
-  > /logs/verifier/reward.json
+# Verifier (runs as root after the agent). verify.py scores the project with
+# lc's own Python, so requests are read by the same code that lc runs.
+# Always exits 0: a scoring problem is a 0.0, not a crash.
+LOGS="${LOGS_DIR:-/logs/verifier}"
+mkdir -p "$LOGS"
+cd "${PROJECT:-/root/snae}" || exit 0
+/opt/uv-tools/lightcone-cli/bin/python "$(dirname "${BASH_SOURCE[0]}")/verify.py" "$LOGS" 2>&1 \
+  | tee "$LOGS/verify.txt"
+cp astra.yaml compute-report.json "$LOGS/" 2>/dev/null
 exit 0
