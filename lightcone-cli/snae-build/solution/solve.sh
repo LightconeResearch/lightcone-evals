@@ -29,17 +29,15 @@ git commit -q -m "Complete the spec and write the recipes"
 lc compute launch --wait
 lc materialize local
 
-# Publication: declare a license, commit, materialize once more so the
-# engine generates and commits ro-crate-metadata.json.
-sed -i '/^\[project\]$/a license = "CC-BY-4.0"' pyproject.toml
+# Publication: `lc publish` sends the commit as it is, and takes a license to
+# make it public. Declare the one instruction.md names and commit it.
+sed -i '/^\[project\]$/a license = "MIT"' pyproject.toml
 git add -A
 git commit -q -m "Declare a license for publication"
-lc materialize local
 
 # The gate instruction.md states, checked here so a broken oracle fails loudly.
 astra validate astra.yaml
 lc materialize --check
-test -f ro-crate-metadata.json
 
 # Release the allocation, as the instruction asks the agent to.
 lc compute down local
