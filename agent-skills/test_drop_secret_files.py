@@ -71,6 +71,18 @@ class DropSecretFiles(unittest.TestCase):
         self.assertEqual(other, ["trial/a-unreadable.txt"])
         self.assertFalse(leak.exists())
 
+    def test_a_folder_that_cannot_be_listed_stops_the_scan(self):
+        (self.root / "trial" / "locked").mkdir()
+        scandir = os.scandir
+
+        def fake_scandir(path):
+            if Path(path).name == "locked":
+                raise PermissionError(path)
+            return scandir(path)
+
+        with mock.patch("os.scandir", fake_scandir), self.assertRaises(PermissionError):
+            d.drop_secret_files(self.root, ENV)
+
     def run_main(self, folder):
         out = io.StringIO()
         output = Path(tempfile.mkdtemp()) / "out"

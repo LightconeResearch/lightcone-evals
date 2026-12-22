@@ -30,6 +30,11 @@ from pathlib import Path
 SECRET_ENV = ("ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN", "OPENAI_API_KEY", "GEMINI_API_KEY")
 
 
+def stop(error: OSError) -> None:
+    """os.walk skips a folder it cannot list; a scan must not, so it stops."""
+    raise error
+
+
 def drop_secret_files(root: Path, env: dict[str, str]) -> tuple[list[tuple[str, list[str]]], list[str]]:
     """Clean `root` as the module docstring says.
 
@@ -39,7 +44,7 @@ def drop_secret_files(root: Path, env: dict[str, str]) -> tuple[list[tuple[str, 
     """
     secrets = {name: env[name].strip().encode() for name in SECRET_ENV if env.get(name, "").strip()}
     found, other = [], []
-    for folder, dirs, files in os.walk(root):
+    for folder, dirs, files in os.walk(root, onerror=stop):
         for name in [d for d in dirs if (Path(folder) / d).is_symlink()]:
             dirs.remove(name)
             path = Path(folder) / name
