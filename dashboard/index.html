@@ -416,17 +416,22 @@ function lineChart(svg, metric, runs, points, rows) {
   const y = v => height - bottom - v / steps.at(-1) * (height - top - bottom);
   const axisText = v => top100 ? `${v * 100}%` : metric.id === 'seconds' ? (v < 60 ? `${v} s` : `${+(v / 60).toFixed(1)} min`) : metric.id === 'cost' ? `$${+v.toFixed(4)}` : `${v}`;
 
-  const every = Math.max(1, Math.ceil(runs.length / Math.max(2, Math.floor(width / 90))));
+  // A date label where a new day starts, if it is clear of the label before.
+  const labels = [];
+  runs.forEach((run, i) => {
+    const name = day(run.created_at), last = labels.at(-1);
+    if (name !== last?.name && (!last || x(i) - last.at > 58)) labels.push({ name, at: x(i) });
+  });
   const cross = el('line', { y1: top, y2: height - bottom, stroke: 'var(--axis)', visibility: 'hidden' });
   svg.replaceChildren(
     ...steps.map(v => el('g', {}, el('line', { x1: left, x2: width - right, y1: y(v), y2: y(v), stroke: v ? 'var(--grid)' : 'var(--axis)' }),
       el('text', { x: left - 8, y: y(v) + 4, 'text-anchor': 'end' }, axisText(v)))),
-    ...runs.map((run, i) => i % every === 0 ? el('text', { x: x(i), y: height - 6, 'text-anchor': i ? 'middle' : 'start' }, day(run.created_at)) : null).filter(Boolean),
+    ...labels.map(({ name, at }) => el('text', { x: Math.min(at, width - 24), y: height - 6, 'text-anchor': 'middle' }, name)),
     cross,
     ...models.flatMap(m => {
       const own = points.filter(p => p.key === m.key).map(p => [x(runs.indexOf(p.run)), y(p.at[metric.id])]);
       return own.length ? [el('path', { d: `M${own.map(p => p.join(' ')).join('L')}`, fill: 'none', stroke: m.color, 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }),
-        ...own.map(([cx, cy]) => el('circle', { cx, cy, r: runs.length > 40 ? 3.5 : 4.5, fill: m.color, stroke: 'var(--surface)', 'stroke-width': 1.5 }))] : [];
+        ...own.map(([cx, cy]) => el('circle', { cx, cy, r: runs.length > 40 ? 2.5 : 4.5, fill: m.color, stroke: 'var(--surface)', 'stroke-width': runs.length > 40 ? 0 : 1.5 }))] : [];
     }),
   );
 
