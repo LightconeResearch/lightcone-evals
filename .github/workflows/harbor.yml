@@ -42,7 +42,7 @@ name: Harbor checks
 #         skills_ref: ${{ github.event.pull_request.head.sha || github.sha }}
 #     comment:
 #       needs: harbor
-#       if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+#       if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.harbor.result != 'skipped' }}
 #       permissions:
 #         pull-requests: write
 #       uses: LightconeResearch/lightcone-evals/.github/workflows/pr-comment.yml@main
