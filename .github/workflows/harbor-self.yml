@@ -79,6 +79,10 @@ jobs:
 
   harbor:
     needs: [unit, changes]
+    # pull-requests: write for harbor.yml's comment job.
+    permissions:
+      contents: read
+      pull-requests: write
     uses: ./.github/workflows/harbor.yml
     secrets:
       ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
