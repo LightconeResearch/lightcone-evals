@@ -1,0 +1,106 @@
+name: Harbor history
+
+# Saves the small numbers of every Harbor run, and publishes the results page
+# (dashboard/index.html) with them on GitHub Pages.
+#
+# save: reads the `harbor-results` artifacts of the three repositories that run
+#   harbor.yml and adds one file per run to the `harbor-history` branch
+#   (agent-skills/history.py). It holds no model key. It runs one at a time and
+#   saves every run that has no file yet, so runs that end together, or a run
+#   whose event was dropped, are not lost.
+# page: publishes the page. Pages must be on first, with "GitHub Actions" as
+#   its source (repository Settings, Pages).
+#
+# GitHub starts workflow_run and schedule only from the default branch. A run
+# here starts it at once; the hourly start picks up the runs of agent-skills
+# and lightcone-cli, whose own token cannot write to this repository.
+
+on:
+  workflow_run:
+    workflows: [Harbor self-test, Weekly Harbor run]
+    types: [completed]
+  schedule:
+    - cron: "23 * * * *"
+  push:
+    branches: [main]
+    paths: [dashboard/**, agent-skills/history.py, .github/workflows/history.yml]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: harbor-history
+  cancel-in-progress: false
+
+env:
+  BRANCH: harbor-history
+
+jobs:
+  save:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      actions: read
+      contents: write
+    outputs:
+      changed: ${{ steps.save.outputs.changed }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: evals
+      - name: Open the history branch
+        working-directory: evals
+        run: |
+          status=0
+          git ls-remote --exit-code --heads origin "$BRANCH" > /dev/null || status=$?
+          case $status in
+            0) git fetch --depth 1 origin "$BRANCH"
+               git worktree add -B "$BRANCH" ../history FETCH_HEAD ;;
+            2) git worktree add --orphan -b "$BRANCH" ../history ;; # the first run
+            *) exit "$status" ;;
+          esac
+      - name: Collect the new runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 evals/agent-skills/history.py collect --history history \
+            --repo LightconeResearch/lightcone-evals \
+            --repo LightconeResearch/agent-skills \
+            --repo LightconeResearch/lightcone-cli
+      - name: Save them
+        id: save
+        working-directory: history
+        run: |
+          git add --all
+          if git diff --cached --quiet; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git -c user.name="github-actions[bot]" \
+              -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+              commit --quiet -m "Save the results of $(git diff --cached --name-only | wc -l) Harbor run(s)"
+          git push origin "$BRANCH"
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+      - name: Build the page
+        run: |
+          mkdir site
+          cp evals/dashboard/index.html site/
+          python3 evals/agent-skills/history.py build --history history --out site/runs.json
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: site
+
+  page:
+    needs: save
+    if: needs.save.outputs.changed == 'true' || github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v4

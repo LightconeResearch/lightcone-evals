@@ -45,6 +45,13 @@ class PrComment(unittest.TestCase):
         matrix = self.matrix([("big/snae-build", "codex")])
         self.assertIn("| astra/a | ✅ pass | – |", p.body(matrix, "abc", "u", {}))
 
+    def test_a_cell_links_to_harbor_only_when_the_job_was_uploaded(self):
+        tests = {"k": {"label": "astra/a", "harness": "claude", "passed": True, "harbor_job": "job-1"}}
+        matrix = p.cells(tests, [])
+        self.assertIn("| [✅ pass](https://hub.harborframework.com/jobs/job-1) |",
+                      p.body(matrix, "abc", "u", {}, p.hub_links(tests, {"job-1"})))
+        self.assertIn("| astra/a | ✅ pass |", p.body(matrix, "abc", "u", {}, p.hub_links(tests, set())))
+
     def test_names_from_spec_files_are_escaped(self):
         self.assertEqual(p.escape("a|b <img> `x` @team\nnext"),
                          "a&#124;b &lt;img&gt; &#96;x&#96; &#64;team next")

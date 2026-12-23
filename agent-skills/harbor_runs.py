@@ -3,13 +3,17 @@ the harness table, the Harbor command, and how a trial is read back.
 
 A trial's record, as both runners write it into results.json:
     task, trial, rewards, passed, problems, inconclusive, error, cost_usd,
-    steps (the agent's steps in the trajectory, None if there is none)
+    steps (the agent's steps in the trajectory, None if there is none),
+    graded (False when the trial says nothing about the agent, for example a
+    rate limit), started_at, finished_at, phases (seconds per phase),
+    harbor_job (the id of the Harbor job that ran the trial)
 """
 
 import json
 import os
 import re
 import subprocess
+from datetime import datetime
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -46,6 +50,9 @@ SETUP_ERRORS = (
     "DownloadVerifierDirError",
 )
 SETUP_RETRIES = 2
+
+# The timed phases of a trial, as Harbor's result.json names them.
+PHASES = ("environment_setup", "agent_setup", "agent_execution", "verifier")
 
 
 def agent_kwargs(harness: str, hooks: bool, extra: list[str] = ()) -> list[str]:
@@ -147,9 +154,28 @@ def agent_steps(trial_dir: Path) -> int | None:
     return sum(1 for step in steps if step.get("source") == "agent")
 
 
+def phase_seconds(result: dict) -> dict[str, float]:
+    """How long each phase of a trial took. A phase that did not start or did
+    not finish is left out: it has no length."""
+    seconds = {}
+    for phase in PHASES:
+        timing = result.get(phase) or {}
+        start, end = timing.get("started_at"), timing.get("finished_at")
+        if start and end:
+            seconds[phase] = round((datetime.fromisoformat(end) - datetime.fromisoformat(start)).total_seconds(), 1)
+    return seconds
+
+
+def harbor_job_id(job_dir: Path) -> str | None:
+    """The id Harbor gave the job, or None when the job wrote no result."""
+    path = job_dir / "result.json"
+    return json.loads(path.read_text())["id"] if path.exists() else None
+
+
 def read_trials(job_dir: Path) -> list[dict]:
     """Every trial Harbor recorded in one job folder, as a trial record."""
     trials = []
+    harbor_job = harbor_job_id(job_dir)
     for result_path in sorted(job_dir.glob("*/result.json")):
         result = json.loads(result_path.read_text())
         if "task_name" not in result:
@@ -171,6 +197,12 @@ def read_trials(job_dir: Path) -> list[dict]:
                 "error": f"{error['exception_type']}: {short_error(error['exception_message'])}" if error else None,
                 "cost_usd": agent.get("cost_usd"),
                 "steps": agent_steps(trial_dir),
+                # Harbor's own verdict (models/trial/error_policy.py).
+                "graded": result.get("reward_valid"),
+                "started_at": result.get("started_at"),
+                "finished_at": result.get("finished_at"),
+                "phases": phase_seconds(result),
+                "harbor_job": harbor_job,
             }
         )
     return trials

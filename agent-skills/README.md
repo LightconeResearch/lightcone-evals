@@ -20,6 +20,7 @@ run_task.py         # the big test: one existing task, reference solution first,
 harbor_runs.py      # what both share: harness table, Harbor command, trial records
 compare.py          # merges all results and compares them with the last run's
 pr_comment.py       # writes the results as the PR comment that pr-comment.yml posts
+history.py          # saves each run's numbers for the results page (history.yml)
 check_key.sh        # fails a leg whose harness has no model key
 resolve_spec.mjs    # fills the spec's tool pins with agent-skills' own lib.mjs
 plugin_agents.py    # Harbor agents that install the real plugin

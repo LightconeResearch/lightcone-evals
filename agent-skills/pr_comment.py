@@ -6,7 +6,8 @@
 
 --current holds the run's results.json files (see compare.py). The body is a
 matrix of tests by harness, each cell pass, fail or skipped, with the tested
-commit and a link to the Actions run. MARKER opens the body, so the workflow
+commit and a link to the Actions run. A cell links to its Harbor Hub job when
+that job was uploaded. MARKER opens the body, so the workflow
 finds the same comment again and updates it on each run.
 
 Test names come from spec files, so every name is escaped: it cannot break
@@ -18,9 +19,10 @@ import json
 import sys
 from pathlib import Path
 
-from compare import load
+from compare import load, uploaded_jobs
 
 MARKER = "<!-- harbor-results -->"
+HUB_JOBS = "https://hub.harborframework.com/jobs"  # HARBOR_VIEWER_JOBS_URL in harbor/constants.py
 PASS, FAIL, SKIPPED = "✅ pass", "❌ fail", "⏭️ skipped"
 
 
@@ -47,7 +49,20 @@ def cells(tests: dict[str, dict], skipped: list[tuple[str, str]]) -> dict[str, d
     return matrix
 
 
-def body(matrix: dict[str, dict[str, str]], sha: str, run_url: str, jobs: dict[str, str]) -> str:
+def hub_links(tests: dict[str, dict], uploaded: set[str]) -> dict[tuple[str, str], str]:
+    """The Harbor Hub page per test label and harness, for the uploaded jobs."""
+    return {(test["label"], test["harness"]): f"{HUB_JOBS}/{test['harbor_job']}"
+            for test in tests.values() if test["harbor_job"] in uploaded}
+
+
+def body(matrix: dict[str, dict[str, str]], sha: str, run_url: str, jobs: dict[str, str],
+         links: dict[tuple[str, str], str] | None = None) -> str:
+    links = links or {}
+
+    def cell(label: str, harness: str) -> str:
+        state, link = matrix[label].get(harness, "–"), links.get((label, harness))
+        return f"[{state}]({link})" if link else state
+
     harnesses = sorted({h for row in matrix.values() for h in row})
     failed = any(FAIL in row.values() for row in matrix.values()) or "failure" in jobs.values()
     lines = [
@@ -61,8 +76,7 @@ def body(matrix: dict[str, dict[str, str]], sha: str, run_url: str, jobs: dict[s
     if matrix:
         lines += ["| test | " + " | ".join(harnesses) + " |", "|---" * (len(harnesses) + 1) + "|"]
         for label in sorted(matrix):
-            row = matrix[label]
-            lines.append(f"| {escape(label)} | " + " | ".join(row.get(h, "–") for h in harnesses) + " |")
+            lines.append(f"| {escape(label)} | " + " | ".join(cell(label, h) for h in harnesses) + " |")
     else:
         lines.append("No test wrote a result. The Actions run shows why.")
     return "\n".join(lines) + "\n"
@@ -82,8 +96,10 @@ def main() -> None:
     if args.big == "skipped" and args.big_task:
         label = f"big/{Path(args.big_task).name}"
         skipped = [(label, leg["harness"]) for leg in json.loads(args.big_legs)]
-    matrix = cells(load(args.current), skipped)
-    sys.stdout.write(body(matrix, args.sha, args.run_url, {"small": args.small, "big": args.big}))
+    tests = load(args.current)
+    links = hub_links(tests, uploaded_jobs(args.current))
+    sys.stdout.write(body(cells(tests, skipped), args.sha, args.run_url,
+                          {"small": args.small, "big": args.big}, links))
 
 
 if __name__ == "__main__":

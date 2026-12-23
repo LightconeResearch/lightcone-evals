@@ -29,6 +29,9 @@ on:
         description: the plugin's hooks on (off runs only the skill checks and the big test)
         type: boolean
         default: true
+      claude_model:
+        description: Claude model for both tests, for example claude-opus-5-6 (empty keeps the defaults)
+        default: ""
       compare:
         description: compare with this workflow's last finished run on this branch
         type: boolean
@@ -84,12 +87,15 @@ jobs:
       ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
       CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
       OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      HARBOR_API_KEY: ${{ secrets.HARBOR_API_KEY }}
     with:
       tasks_ref: ${{ github.event.pull_request.head.sha || github.sha }}
       skills_ref: ${{ inputs.skills_ref || 'main' }}
       stack_ref: ${{ inputs.stack_ref || 'main' }}
       big: ${{ needs.changes.outputs.big == 'true' }}
       hooks: ${{ github.event_name != 'workflow_dispatch' || inputs.hooks }}
+      claude_model: ${{ inputs.claude_model || '' }}
+      hub_org: ${{ vars.HARBOR_HUB_ORG }}
 
   comment:
     needs: harbor

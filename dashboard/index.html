@@ -1,0 +1,618 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Harbor results</title>
+<meta name="claude:search" content="A dashboard of automated agent test runs over time. It charts pass rate, agent steps, run time and cost for each model, compares the latest run with the one before, puts one model against another, and lists every test and run with links to the CI run.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root {
+  color-scheme: light dark;
+  --page: light-dark(#f9f9f9, #0b0b0b);
+  --surface: light-dark(#ffffff, #191919);
+  --ink: light-dark(#191919, #efefef);
+  --ink-2: light-dark(#666666, #9c9c9c);
+  --grid: light-dark(#e7e7e7, #303030);
+  --axis: light-dark(#c2c2c2, #474747);
+  --border: light-dark(rgba(11, 11, 11, .1), rgba(255, 255, 255, .1));
+  --wash: light-dark(#f1f1f1, #262626);
+  --accent: light-dark(#2370cd, #6aabf1);
+  --better: light-dark(#006c10, #53c556);
+  --worse: light-dark(#b3282a, #f08a8a);
+  --good: #0aac23;
+  --warning: #fbb315;
+  --critical: #dc3c3d;
+  /* The phases of a test, in the order in which they run. */
+  --p1: light-dark(#84b9f3, #cce3fd);
+  --p2: light-dark(#519ced, #84b9f3);
+  --p3: light-dark(#2370cd, #338ced);
+  --p4: light-dark(#0e3d7e, #1757ac);
+  /* One fixed color per model, in order of first appearance. */
+  --s1: light-dark(#257de0, #338ced);
+  --s2: light-dark(#f47230, #e76624);
+  --s3: light-dark(#00b894, #00a888);
+  --s4: light-dark(#f2a600, #d28e05);
+  --s5: light-dark(#ee7fac, #e24d8b);
+  --s6: light-dark(#008a17, #0aac23);
+  --s7: light-dark(#6a4ce2, #9887ef);
+  --s8: light-dark(#ec4647, #eb6263);
+}
+:root[data-theme=light] { color-scheme: light }
+:root[data-theme=dark] { color-scheme: dark }
+* { box-sizing: border-box; min-width: 0 }
+body { margin: 0; background: var(--page); color: var(--ink); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; overflow-x: clip }
+main, header > div { max-width: 1240px; margin: 0 auto; padding: 0 20px }
+main { padding-bottom: 64px }
+header { background: var(--surface); border-bottom: 1px solid var(--border); padding: 20px 0 16px }
+h1 { font-size: 26px; line-height: 1.15; margin: 0; font-weight: 650; letter-spacing: -.01em }
+h2 { font-size: 18px; line-height: 1.3; margin: 0 0 2px; font-weight: 620 }
+h3 { font-size: 15px; margin: 0; font-weight: 600 }
+p { margin: 0 }
+.sub, .hint { color: var(--ink-2); font-size: 14px }
+a { color: var(--accent) }
+section { margin-top: 32px }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 16px }
+section > .card, section > .charts { margin-top: 12px }
+#note { margin-top: 12px; padding: 10px 14px; border-radius: 8px; background: var(--wash); font-size: 14px }
+#note.sample { background: var(--warning); color: #0b0b0b; font-weight: 600 }
+
+/* Filters */
+.filters { display: flex; flex-wrap: wrap; gap: 10px 14px; margin-top: 16px; align-items: end }
+.filters label, .versus label { display: grid; gap: 3px; font-size: 13px; color: var(--ink-2) }
+select, button { font: inherit; font-size: 15px; color: var(--ink); background: var(--surface); border: 1px solid var(--axis); border-radius: 7px; min-height: 38px; padding: 0 10px; max-width: 100% }
+select { min-width: 120px }
+button { cursor: pointer }
+button:hover, select:hover { background: var(--wash) }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px }
+.segment { display: inline-flex }
+.segment button { border-radius: 0; margin-left: -1px }
+.segment button:first-child { border-radius: 7px 0 0 7px; margin: 0 }
+.segment button:last-child { border-radius: 0 7px 7px 0 }
+.segment [aria-pressed=true] { background: var(--ink); color: var(--surface); border-color: var(--ink) }
+.models { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px }
+.models button { display: inline-flex; align-items: center; gap: 8px; border-radius: 999px; min-height: 34px; font-size: 14px; border-color: var(--border) }
+.models [aria-pressed=false] { color: var(--ink-2); text-decoration: line-through }
+.models [aria-pressed=false] .dot { opacity: .3 }
+.dot { width: 10px; height: 10px; border-radius: 50%; background: var(--c); flex: none; display: inline-block }
+
+/* Tables */
+.scroll { overflow-x: auto }
+table { border-collapse: collapse; width: 100%; font-size: 14px }
+th { text-align: start; font-weight: 500; color: var(--ink-2); font-size: 13px; padding: 6px 14px 6px 0; border-bottom: 1px solid var(--axis); white-space: nowrap }
+td { padding: 9px 14px 9px 0; border-bottom: 1px solid var(--grid); vertical-align: top }
+tr:last-child td { border-bottom: 0 }
+.num { font-variant-numeric: tabular-nums; white-space: nowrap }
+.name { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap }
+.delta { display: block; font-size: 13px; color: var(--ink-2) }
+.better { color: var(--better) }
+.worse { color: var(--worse) }
+
+/* Charts */
+.charts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px }
+figure { margin: 0 }
+figcaption { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; margin-bottom: 8px }
+svg { display: block; width: 100%; height: 210px; overflow: visible; touch-action: pan-y; cursor: pointer }
+svg text { fill: var(--ink-2); font-size: 12px; font-variant-numeric: tabular-nums }
+.empty { height: 210px; display: grid; place-items: center; color: var(--ink-2); font-size: 14px; text-align: center; padding: 0 24px }
+.phase { display: grid; grid-template-columns: minmax(150px, 240px) 1fr 64px; gap: 6px 14px; align-items: center; font-size: 14px }
+.stack { display: flex; gap: 2px; height: 20px }
+.stack i { border-radius: 3px; background: var(--c) }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 13px; color: var(--ink-2); margin-bottom: 14px }
+.legend span { display: inline-flex; align-items: center; gap: 6px }
+
+#tip { position: absolute; z-index: 5; width: max-content; max-width: min(320px, calc(100vw - 24px)); background: var(--surface); border: 1px solid var(--axis); border-radius: 8px; padding: 10px 12px; font-size: 13px; box-shadow: 0 6px 24px rgba(0, 0, 0, .16) }
+#tip:not(.pinned) { pointer-events: none }
+#tip table { font-size: 13px; margin-top: 6px }
+#tip td { padding: 2px 10px 2px 0; border: 0 }
+#tip td:first-child { font-weight: 650 }
+.key { display: inline-block; width: 12px; height: 3px; border-radius: 2px; background: var(--c); vertical-align: middle; margin-inline-end: 6px }
+.links { display: flex; flex-wrap: wrap; gap: 4px 12px }
+#tip .links { margin-top: 8px }
+
+/* Test grid */
+.grid td, .grid th { padding: 2px 3px 2px 0; border: 0 }
+.grid th[scope=row] { color: var(--ink); font-weight: 400; padding-inline-end: 14px; position: sticky; left: 0; background: var(--surface); max-width: 250px; overflow: hidden; text-overflow: ellipsis }
+.grid tr.group th { padding-top: 12px; font-weight: 600; color: var(--ink) }
+.cell { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 4px; font-size: 12px; font-weight: 700; line-height: 1; text-decoration: none }
+.pass { background: color-mix(in srgb, var(--good) 28%, var(--surface)); color: var(--ink) }
+.retry { background: var(--warning); color: #0b0b0b }
+.fail { background: var(--critical); color: #fff }
+.none { background: var(--wash); color: var(--ink-2) }
+.grid-key { margin-top: 12px; font-size: 13px }
+.grid-key .cell { width: 18px; height: 18px }
+
+.versus { display: flex; flex-wrap: wrap; gap: 10px 14px; margin-bottom: 14px }
+.verdict { margin-bottom: 12px; font-weight: 600 }
+@media (max-width: 760px) {
+  .charts { grid-template-columns: minmax(0, 1fr) }
+  .filters label, .filters .segment { flex: 1 1 140px }
+  .filters select { width: 100% }
+  .segment button { flex: 1 }
+  .phase { grid-template-columns: 1fr 64px }
+  .phase .name { grid-column: 1 / -1 }
+  .grid th[scope=row] { max-width: 150px }
+}
+</style>
+</head>
+<body>
+<header><div>
+  <h1>Harbor results</h1>
+  <p class="sub" id="summary">Loading the runs…</p>
+  <p id="note" hidden></p>
+  <div class="filters" id="filters"></div>
+  <div class="models" id="models" role="group" aria-label="Models"></div>
+</div></header>
+
+<main id="main" hidden>
+  <section>
+    <h2>Latest run against the run before</h2>
+    <p class="hint">Each model's last run in this view, against its run before that had the same tests.</p>
+    <div class="card scroll" id="latest"></div>
+  </section>
+
+  <section>
+    <h2>Every run over time</h2>
+    <p class="hint">One step to the right is one run. Click a point for its links.</p>
+    <div class="charts" id="charts"></div>
+  </section>
+
+  <section>
+    <h2>Model against model</h2>
+    <p class="hint">All runs in this view, on the tests that both models ran.</p>
+    <div class="card" id="versus"></div>
+  </section>
+
+  <section>
+    <h2>Where the time goes</h2>
+    <p class="hint">Average seconds per test in each phase.</p>
+    <div class="card" id="phases"></div>
+  </section>
+
+  <section>
+    <h2>Every test, run by run</h2>
+    <p class="hint">Newest run on the right. A cell opens its run.</p>
+    <div class="card">
+      <div class="scroll" id="grid"></div>
+      <div class="legend grid-key">
+        <span><b class="cell pass">✓</b> passed</span>
+        <span><b class="cell retry">2</b> passed on try 2 or later</span>
+        <span><b class="cell fail">×</b> failed</span>
+        <span><b class="cell none">–</b> no answer from the model, not counted</span>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>All runs</h2>
+    <p class="hint">The numbers behind the charts.</p>
+    <div class="card scroll" id="runs"></div>
+  </section>
+</main>
+<div id="tip" hidden></div>
+
+<script type="module">
+// Loads runs.json (agent-skills/history.py build) and draws every section
+// from one filter state. All text from the data goes in as text nodes.
+
+const GRID_RUNS = 30, TABLE_ROWS = 25, DAY = 86_400_000;
+const HUB_JOBS = 'https://hub.harborframework.com/jobs';
+const HARNESS = { claude: 'Claude Code', codex: 'Codex', antigravity: 'Antigravity' };
+const PHASES = [['environment_setup', 'Start the container'], ['agent_setup', 'Install the agent'],
+                ['agent_execution', 'Agent works'], ['verifier', 'Check the result']];
+
+const $ = id => document.getElementById(id);
+
+/** An element (or an SVG element) with attributes and children; strings become text. */
+function el(tag, attrs = {}, ...children) {
+  const svg = ['svg', 'g', 'line', 'path', 'circle', 'text', 'rect'].includes(tag);
+  const node = svg ? document.createElementNS('http://www.w3.org/2000/svg', tag) : document.createElement(tag);
+  for (const [name, value] of Object.entries(attrs)) {
+    if (name.startsWith('on')) node.addEventListener(name.slice(2), value);
+    else if (value !== null && value !== undefined && value !== false) node.setAttribute(name, value === true ? '' : value);
+  }
+  node.append(...children.flat().filter(child => child !== null && child !== undefined));
+  return node;
+}
+
+// ---- Numbers --------------------------------------------------------------
+
+const sum = values => values.reduce((a, b) => a + b, 0);
+const mean = values => { const known = values.filter(v => v !== null && v !== undefined); return known.length ? sum(known) / known.length : null };
+
+const show = {
+  pass: v => `${Math.round(v * 100)}%`,
+  steps: v => v.toFixed(1).replace(/\.0$/, ''),
+  seconds: v => v < 60 ? `${Math.round(v)} s` : `${Math.floor(v / 60)} min ${String(Math.round(v % 60)).padStart(2, '0')} s`,
+  cost: v => `$${v.toFixed(v < 0.1 ? 4 : 2)}`,
+};
+const text = (metric, value) => value === null ? 'not recorded' : show[metric](value);
+
+const METRICS = [
+  { id: 'pass', title: 'Pass rate', of: 'tests that passed', up: true },
+  { id: 'steps', title: 'Agent steps', of: 'average per test', up: false },
+  { id: 'seconds', title: 'Time', of: 'all tests of the run together', up: false },
+  { id: 'cost', title: 'Agent cost', of: 'average per test', up: false },
+];
+
+/** The try that counts for a test: the first that passed, else the last. */
+const shown = test => test.tries.find(t => t.passed) ?? test.tries.at(-1);
+/** A test is graded when the model answered in at least one try. */
+const graded = test => test.tries.some(t => t.graded !== false);
+const passed = test => test.tries.some(t => t.passed);
+
+/** One leg's numbers, for all its tests or for one. */
+function measure(leg, label) {
+  const tests = leg.tests.filter(t => !label || t.label === label);
+  const counted = tests.filter(graded);
+  if (!counted.length) return { tests: 0, passes: 0, pass: null, steps: null, seconds: null, cost: null };
+  const passes = counted.filter(passed).length;
+  const costs = tests.flatMap(t => t.tries.map(x => x.cost_usd)).filter(v => v !== null);
+  return {
+    tests: counted.length,
+    passes,
+    pass: passes / counted.length,
+    steps: mean(counted.map(t => shown(t).steps)),
+    seconds: label ? shown(counted[0]).seconds : leg.seconds,
+    cost: label ? (costs.length ? sum(costs) : null) : leg.cost_usd === null ? null : leg.cost_usd / tests.length,
+  };
+}
+
+/** The Wilson 95% interval of a pass rate. */
+function interval(passes, n) {
+  const z = 1.96, p = passes / n, d = 1 + z * z / n;
+  const mid = (p + z * z / (2 * n)) / d, half = z * Math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / d;
+  return [Math.max(0, mid - half), Math.min(1, mid + half)];
+}
+
+/** Round axis steps: 1, 2, 2.5 or 5 times a power of ten. */
+function ticks(max) {
+  const raw = max / 4, power = 10 ** Math.floor(Math.log10(raw));
+  const step = [1, 2, 2.5, 5, 10].map(m => m * power).find(s => s >= raw);
+  return Array.from({ length: Math.ceil(max / step) + 1 }, (_, i) => i * step);
+}
+function timeTicks(max) {
+  const step = [5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600].find(s => max / s <= 5) ?? 7200;
+  return Array.from({ length: Math.ceil(max / step) + 1 }, (_, i) => i * step);
+}
+
+// ---- Data and filters -----------------------------------------------------
+
+const state = { suite: null, days: '', harness: '', test: '', repo: '', hooks: 'on', off: new Set(), allRows: false };
+let entries = [];  // one per leg: { run, leg, key }
+let models = [];   // one per harness and model, in order of first appearance
+
+const when = iso => new Date(iso).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+const day = iso => new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+const repoName = repo => repo.split('/').at(-1);
+const unique = values => [...new Set(values)];
+
+function readRuns(runs) {
+  entries = runs.flatMap(run => run.legs.map(leg => ({ run, leg, key: `${leg.harness}/${leg.model}` })));
+  const harnesses = new Map();
+  for (const { leg } of entries) harnesses.set(leg.model, (harnesses.get(leg.model) ?? new Set()).add(leg.harness));
+  models = unique(entries.map(e => e.key)).map((key, i) => {
+    const { harness, model } = entries.find(e => e.key === key).leg;
+    const name = harnesses.get(model).size > 1 ? `${model} (${HARNESS[harness] ?? harness})` : model;
+    return { key, name, harness, color: i < 8 ? `var(--s${i + 1})` : 'var(--axis)' };
+  });
+}
+const modelOf = key => models.find(m => m.key === key);
+
+/** The entries that pass every filter; `except` leaves one filter out. */
+function view(except) {
+  const newest = Math.max(...entries.map(e => Date.parse(e.run.created_at)));
+  const rules = {
+    suite: e => e.leg.suite === state.suite,
+    days: e => !state.days || newest - Date.parse(e.run.created_at) <= state.days * DAY,
+    harness: e => !state.harness || e.leg.harness === state.harness,
+    test: e => !state.test || e.leg.tests.some(t => t.label === state.test),
+    repo: e => !state.repo || e.run.repo === state.repo,
+    hooks: e => !state.hooks || e.leg.hooks === state.hooks,
+    model: e => !state.off.has(e.key),
+  };
+  return entries.filter(e => Object.entries(rules).every(([name, rule]) => name === except || rule(e)));
+}
+
+function picker(name, title, options) {
+  if (!options.some(([value]) => value === state[name])) state[name] = '';
+  return el('label', {}, title, el('select', { id: `f-${name}`, onchange: e => { state[name] = e.target.value; draw() } },
+    options.map(([value, label]) => el('option', { value, selected: value === state[name] }, label))));
+}
+
+function drawFilters() {
+  const focused = document.activeElement?.id;
+  const some = (name, value) => unique(view(name).map(value)).sort().map(v => [v, v]);
+  const tests = unique(view('test').flatMap(e => e.leg.tests.map(t => t.label))).sort().map(v => [v, v]);
+  $('filters').replaceChildren(
+    el('div', { class: 'segment', role: 'group', 'aria-label': 'Tests' },
+      [['small', 'Small tests'], ['big', 'Big test']].map(([suite, label]) => el('button', {
+        id: `suite-${suite}`, 'aria-pressed': String(state.suite === suite),
+        onclick: () => { state.suite = suite; state.test = ''; draw() },
+      }, label))),
+    picker('days', 'Date', [['', 'All dates'], ['1', 'Last 24 hours'], ['7', 'Last 7 days'], ['30', 'Last 30 days'], ['90', 'Last 90 days']]),
+    picker('test', 'Test', [['', 'All tests'], ...tests]),
+    picker('harness', 'Harness', [['', 'All'], ...some('harness', e => e.leg.harness).map(([v]) => [v, HARNESS[v] ?? v])]),
+    picker('repo', 'Repository', [['', 'All'], ...some('repo', e => e.run.repo).map(([v]) => [v, repoName(v)])]),
+    picker('hooks', 'Hooks', [['', 'On and off'], ['on', 'On'], ['off', 'Off']]),
+  );
+  const present = new Set(view('model').map(e => e.key));
+  $('models').replaceChildren(...models.filter(m => present.has(m.key)).map(m => el('button', {
+    id: `m-${m.key}`, 'aria-pressed': String(!state.off.has(m.key)), title: 'Show or hide this model',
+    onclick: () => { state.off.has(m.key) ? state.off.delete(m.key) : state.off.add(m.key); draw() },
+  }, el('i', { class: 'dot', style: `--c:${m.color}` }), m.name)));
+  if (focused) $(focused)?.focus();
+}
+
+// ---- Shared pieces --------------------------------------------------------
+
+const modelName = m => el('span', { class: 'name' }, el('i', { class: 'dot', style: `--c:${m.color}` }), m.name);
+const link = (href, label) => el('a', { href, target: '_blank', rel: 'noopener' }, label);
+/** Only a web address from the data becomes a link. */
+const safe = url => /^https:\/\//.test(url) ? url : null;
+const isId = id => /^[0-9a-f-]{36}$/i.test(id ?? '');
+/** A leg has one Harbor run per round of tries. */
+const harborLinks = (leg, name) => unique(leg.tests.filter(t => !state.test || t.label === state.test)
+  .map(t => shown(t).harbor_job).filter(isId)).map((id, i, all) => link(`${HUB_JOBS}/${id}`, all.length > 1 ? `${name} ${i + 1}` : name));
+const runLinks = (run, leg) => el('div', { class: 'links' },
+  safe(run.url) && link(run.url, 'Actions run'), harborLinks(leg, 'Harbor run'));
+const runTitle = run => `${repoName(run.repo)} ${run.pr ? `PR ${run.pr}` : run.branch}`;
+
+// ---- Sections -------------------------------------------------------------
+
+const testSet = leg => leg.tests.map(t => t.label).sort().join('\n');
+
+function drawLatest(rows) {
+  const body = models.map(m => {
+    const own = rows.filter(r => r.key === m.key && r.at.tests);
+    const now = own.at(-1);
+    if (!now) return null;
+    const before = own.slice(0, -1).findLast(r => testSet(r.leg) === testSet(now.leg));
+    return el('tr', {}, el('td', {}, modelName(m)),
+      el('td', {}, safe(now.run.url) ? link(now.run.url, when(now.run.created_at)) : when(now.run.created_at)),
+      METRICS.map(({ id, up }) => el('td', { class: 'num' }, text(id, now.at[id]), delta(id, up, now.at[id], before?.at[id] ?? null))));
+  }).filter(Boolean);
+  $('latest').replaceChildren(body.length
+    ? el('table', {}, el('thead', {}, el('tr', {}, ['Model', 'Latest run', ...METRICS.map(m => m.title)].map(t => el('th', {}, t)))), el('tbody', {}, body))
+    : el('p', { class: 'hint' }, 'No run fits these filters.'));
+}
+
+/** The change since the run before. Color marks a change of the pass rate, or
+ *  of 25% and more: smaller ones are normal from run to run. */
+function delta(metric, upIsGood, now, before) {
+  if (now === null || before === null) return null;
+  const change = now - before;
+  if (Math.abs(change) < 1e-9) return el('span', { class: 'delta' }, 'no change');
+  const large = metric === 'pass' || Math.abs(change) >= before * 0.25;
+  const tone = large ? ((change > 0) === upIsGood ? ' better' : ' worse') : '';
+  const size = metric === 'pass' ? `${Math.round(Math.abs(change) * 100)} points` : show[metric](Math.abs(change));
+  return el('span', { class: `delta${tone}` }, `${change > 0 ? '▲' : '▼'} ${size} ${change > 0 ? 'more' : 'less'}`);
+}
+
+function drawCharts(rows) {
+  const runs = unique(rows.map(r => r.run));
+  $('charts').replaceChildren(...METRICS.map(metric => {
+    const points = rows.filter(r => r.at[metric.id] !== null);
+    const frame = el('figure', { class: 'card' }, el('figcaption', {}, el('h3', {}, metric.title), el('span', { class: 'hint' }, metric.of)));
+    if (!points.length) {
+      frame.append(el('div', { class: 'empty' }, rows.length
+        ? 'These runs did not record this number for the chosen tests.' : 'No run fits these filters.'));
+      return frame;
+    }
+    const svg = el('svg', { tabindex: 0, role: 'img', 'aria-label': `${metric.title} over ${runs.length} runs. Use the arrow keys to read each run, and Enter for its links. The table All runs has the same numbers.` });
+    frame.append(svg);
+    svg.redraw = () => lineChart(svg, metric, runs, points, rows);
+    sizes.observe(svg);
+    return frame;
+  }));
+}
+const sizes = new ResizeObserver(items => items.forEach(({ target }) => target.isConnected ? target.redraw() : sizes.unobserve(target)));
+
+function lineChart(svg, metric, runs, points, rows) {
+  const width = svg.clientWidth, height = svg.clientHeight, left = 52, right = 12, top = 8, bottom = 26;
+  const top100 = metric.id === 'pass';
+  const max = Math.max(...points.map(p => p.at[metric.id]));
+  const steps = top100 ? [0, .25, .5, .75, 1] : metric.id === 'seconds' ? timeTicks(max || 1) : ticks(max || 1);
+  const x = i => runs.length === 1 ? (left + width - right) / 2 : left + 6 + i * (width - left - right - 12) / (runs.length - 1);
+  const y = v => height - bottom - v / steps.at(-1) * (height - top - bottom);
+  const axisText = v => top100 ? `${v * 100}%` : metric.id === 'seconds' ? (v < 60 ? `${v} s` : `${+(v / 60).toFixed(1)} min`) : metric.id === 'cost' ? `$${+v.toFixed(4)}` : `${v}`;
+
+  const every = Math.max(1, Math.ceil(runs.length / Math.max(2, Math.floor(width / 90))));
+  const cross = el('line', { y1: top, y2: height - bottom, stroke: 'var(--axis)', visibility: 'hidden' });
+  svg.replaceChildren(
+    ...steps.map(v => el('g', {}, el('line', { x1: left, x2: width - right, y1: y(v), y2: y(v), stroke: v ? 'var(--grid)' : 'var(--axis)' }),
+      el('text', { x: left - 8, y: y(v) + 4, 'text-anchor': 'end' }, axisText(v)))),
+    ...runs.map((run, i) => i % every === 0 ? el('text', { x: x(i), y: height - 6, 'text-anchor': i ? 'middle' : 'start' }, day(run.created_at)) : null).filter(Boolean),
+    cross,
+    ...models.flatMap(m => {
+      const own = points.filter(p => p.key === m.key).map(p => [x(runs.indexOf(p.run)), y(p.at[metric.id])]);
+      return own.length ? [el('path', { d: `M${own.map(p => p.join(' ')).join('L')}`, fill: 'none', stroke: m.color, 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }),
+        ...own.map(([cx, cy]) => el('circle', { cx, cy, r: runs.length > 40 ? 3.5 : 4.5, fill: m.color, stroke: 'var(--surface)', 'stroke-width': 1.5 }))] : [];
+    }),
+  );
+
+  let at = runs.length - 1;
+  const point = (i, pinned) => {
+    at = Math.min(runs.length - 1, Math.max(0, i));
+    cross.setAttribute('x1', x(at)); cross.setAttribute('x2', x(at)); cross.setAttribute('visibility', 'visible');
+    const box = svg.getBoundingClientRect();
+    tip.show(runs[at], rows.filter(r => r.run === runs[at]), metric, box.left + scrollX + x(at), box.top + scrollY + top, pinned);
+  };
+  const leave = () => { if (!tip.pinned) { cross.setAttribute('visibility', 'hidden'); tip.hide() } };
+  const nearest = event => {
+    const px = event.clientX - svg.getBoundingClientRect().left;
+    return runs.length === 1 ? 0 : Math.round((px - left - 6) / (width - left - right - 12) * (runs.length - 1));
+  };
+  svg.onpointermove = event => { if (!tip.pinned) point(nearest(event), false) };
+  svg.onpointerleave = leave;
+  svg.onclick = event => { event.stopPropagation(); point(nearest(event), true) };
+  svg.onfocus = () => { if (svg.matches(':focus-visible')) point(at, false) };
+  svg.onblur = leave;
+  svg.onkeydown = event => {
+    const move = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
+    if (move) { event.preventDefault(); tip.hide(); point(at + move, false) }
+    if (event.key === 'Enter') { point(at, true); $('tip').querySelector('a')?.focus() }
+  };
+}
+
+const tip = {
+  pinned: false,
+  show(run, rows, metric, x, y, pinned) {
+    this.pinned = pinned;
+    const box = $('tip');
+    box.className = pinned ? 'pinned' : '';
+    box.replaceChildren(el('div', {}, el('b', {}, when(run.created_at)), el('div', { class: 'hint' }, runTitle(run))),
+      el('table', {}, rows.map(r => el('tr', {},
+        el('td', { class: 'num' }, r.at.tests ? text(metric.id, r.at[metric.id]) + (metric.id === 'pass' ? ` (${r.at.passes} of ${r.at.tests})` : '') : 'no answer'),
+        el('td', {}, el('i', { class: 'key', style: `--c:${modelOf(r.key).color}` }), modelOf(r.key).name)))),
+      pinned ? el('div', { class: 'links' }, safe(run.url) && link(run.url, 'Actions run'), rows.flatMap(r => harborLinks(r.leg, `Harbor: ${modelOf(r.key).name}`))) : '');
+    box.hidden = false;
+    const wide = box.offsetWidth, room = document.documentElement.clientWidth;
+    box.style.left = `${Math.max(8, x + 14 + wide > room ? x - 14 - wide : x + 14)}px`;
+    box.style.top = `${y}px`;
+  },
+  hide() { this.pinned = false; $('tip').hidden = true },
+};
+addEventListener('click', event => { if (tip.pinned && !$('tip').contains(event.target)) tip.hide() });
+addEventListener('keydown', event => { if (event.key === 'Escape') tip.hide() });
+
+const versus = { a: null, b: null };
+function drawVersus(rows) {
+  const present = models.filter(m => rows.some(r => r.key === m.key && r.at.tests));
+  if (present.length < 2) {
+    $('versus').replaceChildren(el('p', { class: 'hint' }, present.length
+      ? `Only ${present[0].name} has results in this view. A run with a second model fills this part.` : 'No run fits these filters.'));
+    return;
+  }
+  const keys = present.map(m => m.key);
+  if (!keys.includes(versus.a)) versus.a = keys.find(k => k !== versus.b);
+  if (!keys.includes(versus.b) || versus.b === versus.a) versus.b = keys.find(k => k !== versus.a);
+  const pick = (side, title) => el('label', {}, title, el('select', { id: `v-${side}`, onchange: e => {
+    const other = side === 'a' ? 'b' : 'a';
+    if (versus[other] === e.target.value) versus[other] = versus[side];
+    versus[side] = e.target.value; drawVersus(rows); $(`v-${side}`).focus();
+  } }, present.map(m => el('option', { value: m.key, selected: m.key === versus[side] }, m.name))));
+
+  const labels = key => unique(rows.filter(r => r.key === key).flatMap(r => r.leg.tests.filter(graded).map(t => t.label)));
+  const shared = labels(versus.a).filter(label => labels(versus.b).includes(label) && (!state.test || label === state.test)).sort();
+  const sides = ['a', 'b'].map(side => {
+    const own = rows.filter(r => r.key === versus[side]);
+    const results = own.flatMap(r => r.leg.tests.filter(t => shared.includes(t.label) && graded(t)));
+    const stats = tests => ({
+      n: tests.length, passes: tests.filter(passed).length, first: tests.filter(t => t.tries[0].passed).length,
+      steps: mean(tests.map(t => shown(t).steps)),
+    });
+    return { model: modelOf(versus[side]), runs: own.filter(r => r.at.tests).length, all: stats(results),
+      seconds: mean(own.map(r => r.at.seconds)), cost: mean(own.map(r => r.at.cost)),
+      test: label => stats(results.filter(t => t.label === label)) };
+  });
+  const rate = s => s.n ? `${show.pass(s.passes / s.n)} (${s.passes} of ${s.n})` : 'not run';
+  const head = first => el('thead', {}, el('tr', {}, el('th', {}, first), sides.map(s => el('th', {}, modelName(s.model)))));
+  const row = (name, value) => el('tr', {}, el('td', {}, name), sides.map(s => el('td', { class: 'num' }, value(s))));
+  const parts = [el('div', { class: 'versus' }, pick('a', 'Model'), pick('b', 'Against'))];
+  if (!shared.length) parts.push(el('p', { class: 'hint' }, 'These two models have no test in common in this view.'));
+  else {
+    const [a, b] = sides.map(s => interval(s.all.passes, s.all.n));
+    const apart = a[0] > b[1] || b[0] > a[1];
+    const better = a[0] > b[1] ? sides[0] : sides[1];
+    parts.push(el('p', { class: 'verdict' }, apart
+      ? `${better.model.name} passes more often on these tests.`
+      : 'These runs show no clear difference in pass rate.'),
+    el('div', { class: 'scroll' }, el('table', {}, head('All shared tests'), el('tbody', {},
+      row('Pass rate', s => rate(s.all)),
+      row('Likely range of the pass rate (95%)', s => interval(s.all.passes, s.all.n).map(show.pass).join(' to ')),
+      row('Passed on the first try', s => show.pass(s.all.first / s.all.n)),
+      row('Agent steps per test', s => text('steps', s.all.steps)),
+      row('Time per run', s => text('seconds', s.seconds)),
+      row('Agent cost per test', s => text('cost', s.cost)),
+      row('Runs', s => String(s.runs)))),
+    el('table', { style: 'margin-top:18px' }, head('Test'), el('tbody', {}, shared.map(label => row(label, s => {
+      const t = s.test(label);
+      return `${rate(t)}${t.steps === null ? '' : `, ${show.steps(t.steps)} ${t.steps === 1 ? 'step' : 'steps'}`}`;
+    }))))));
+  }
+  $('versus').replaceChildren(...parts);
+}
+
+function drawPhases(rows) {
+  const bars = models.map(m => {
+    const tries = rows.filter(r => r.key === m.key)
+      .flatMap(r => r.leg.tests.filter(t => !state.test || t.label === state.test).map(shown)).filter(t => t.phases && Object.keys(t.phases).length);
+    return tries.length ? { m, seconds: PHASES.map(([id]) => mean(tries.map(t => t.phases[id])) ?? 0) } : null;
+  }).filter(Boolean);
+  if (!bars.length) {
+    $('phases').replaceChildren(el('p', { class: 'hint' }, 'No run in this view recorded its phase times.'));
+    return;
+  }
+  const longest = Math.max(...bars.map(b => sum(b.seconds)));
+  const shades = PHASES.map((_, i) => `var(--p${i + 1})`);
+  $('phases').replaceChildren(
+    el('div', { class: 'legend' }, PHASES.map(([, label], i) => el('span', {}, el('i', { class: 'dot', style: `--c:${shades[i]}` }), label))),
+    el('div', { class: 'phase' }, bars.flatMap(({ m, seconds }) => [modelName(m),
+      el('div', { class: 'stack', role: 'img', 'aria-label': PHASES.map(([, label], i) => `${label} ${show.seconds(seconds[i])}`).join(', ') },
+        seconds.map((s, i) => s ? el('i', { style: `--c:${shades[i]};width:${s / longest * 100}%`, title: `${PHASES[i][1]}: ${show.seconds(s)}` }) : null)),
+      el('span', { class: 'num' }, show.seconds(sum(seconds)))])));
+}
+
+function drawGrid(rows) {
+  const runs = unique(rows.map(r => r.run)).slice(-GRID_RUNS);
+  const groups = models.map(m => ({ m, own: rows.filter(r => r.key === m.key && runs.includes(r.run)) })).filter(g => g.own.length);
+  const cell = (row, label) => {
+    const test = row?.leg.tests.find(t => t.label === label);
+    if (!test) return el('td');
+    const tries = test.tries.findIndex(t => t.passed) + 1;
+    const [kind, mark, word] = !graded(test) ? ['none', '–', 'no answer from the model'] : !tries ? ['fail', '×', 'failed']
+      : tries > 1 ? ['retry', String(tries), `passed on try ${tries}`] : ['pass', '✓', 'passed'];
+    const title = `${label}: ${word}, ${when(row.run.created_at)}, ${runTitle(row.run)}`;
+    return el('td', {}, el('a', { class: `cell ${kind}`, href: safe(row.run.url), target: '_blank', rel: 'noopener', title, 'aria-label': title }, mark));
+  };
+  $('grid').replaceChildren(groups.length ? el('table', { class: 'grid', style: 'width:auto' }, groups.map(({ m, own }) => {
+    const labels = unique(own.flatMap(r => r.leg.tests.map(t => t.label))).filter(l => !state.test || l === state.test).sort();
+    return el('tbody', {}, el('tr', { class: 'group' }, el('th', { colspan: runs.length + 1 }, modelName(m))),
+      labels.map(label => el('tr', {}, el('th', { scope: 'row', title: label }, label), runs.map(run => cell(own.find(r => r.run === run), label)))));
+  })) : el('p', { class: 'hint' }, 'No run fits these filters.'));
+  $('grid').scrollLeft = $('grid').scrollWidth;
+}
+
+function drawRuns(rows) {
+  const newest = rows.toReversed(), listed = state.allRows ? newest : newest.slice(0, TABLE_ROWS);
+  $('runs').replaceChildren(
+    el('table', {}, el('thead', {}, el('tr', {}, ['When', 'Run', 'Model', 'Passed', 'Steps per test', 'Time', 'Cost per test', 'Cost of the run', 'Links'].map(t => el('th', {}, t)))),
+      el('tbody', {}, listed.map(({ run, leg, key, at }) => el('tr', {},
+        el('td', { class: 'num' }, when(run.created_at)),
+        el('td', {}, runTitle(run), el('span', { class: 'delta' }, `commit ${run.sha.slice(0, 7)}${leg.hooks === 'off' ? ', hooks off' : ''}`)),
+        el('td', {}, modelName(modelOf(key))),
+        el('td', { class: 'num' }, at.tests ? `${at.passes} of ${at.tests}` : 'no answer'),
+        ...['steps', 'seconds', 'cost'].map(id => el('td', { class: 'num' }, at[id] === null ? '–' : show[id](at[id]))),
+        el('td', { class: 'num' }, leg.cost_usd === null ? '–' : show.cost(leg.cost_usd)),
+        el('td', {}, runLinks(run, leg)))))),
+    newest.length > listed.length ? el('button', { style: 'margin-top:12px', onclick: () => { state.allRows = true; drawRuns(rows) } }, `Show all ${newest.length} rows`) : '');
+}
+
+function draw() {
+  tip.hide();
+  drawFilters();
+  const rows = view().map(e => ({ ...e, at: measure(e.leg, state.test) }));
+  const lost = rows.filter(r => !r.at.tests).length;
+  const runs = unique(rows.map(r => r.run));
+  $('summary').textContent = runs.length
+    ? `${runs.length === 1 ? '1 run' : `${runs.length} runs`}, ${unique([runs[0], runs.at(-1)].map(r => day(r.created_at))).join(' to ')}${lost ? `. ${lost} ${lost === 1 ? 'result is' : 'results are'} not counted, because the model gave no answer (for example at a usage limit)` : ''}.`
+    : 'No run fits these filters.';
+  for (const section of [drawLatest, drawCharts, drawVersus, drawPhases, drawGrid, drawRuns]) section(rows);
+}
+
+try {
+  const answer = await fetch('runs.json');
+  if (!answer.ok) throw new Error(`runs.json: HTTP ${answer.status}`);
+  const data = await answer.json();
+  if (!data.runs.length) throw new Error('runs.json holds no run yet');
+  if (data.note) { $('note').textContent = data.note; $('note').hidden = false; $('note').classList.toggle('sample', data.sample === true) }
+  readRuns(data.runs);
+  state.suite = entries.some(e => e.leg.suite === 'small') ? 'small' : 'big';
+  $('main').hidden = false;
+  draw();
+} catch (error) {
+  $('summary').textContent = `The runs could not be loaded (${error.message}).`;
+}
+</script>
+</body>
+</html>

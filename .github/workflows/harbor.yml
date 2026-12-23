@@ -11,7 +11,11 @@ name: Harbor checks
 #    existing task, by default lightcone-cli/snae-build, with lightcone-cli at
 #    `stack_ref`. Its reference solution must score 1.0 before the agent runs,
 #    and `harbor analyze` judges the agent's trial by the task's rubric.
-# 3. report: all results in one table, and one artifact `harbor-results` that
+# 3. hub (only with `hub_org`): uploads the runs to Harbor Hub, so the PR
+#    comment and the results page can link each test to its transcript there.
+#    It works on the uploaded artifacts, which drop_secret_files.py has already
+#    cleaned, and it is the only job with the Harbor key.
+# 4. report: all results in one table, and one artifact `harbor-results` that
 #    compare.yml reads to compare a run with the last one.
 #    The report job also writes `harbor-comment`: the results as a PR comment,
 #    which pr-comment.yml posts.
@@ -52,7 +56,12 @@ name: Harbor checks
 # A small leg is {name, harness, model}, a big leg the same. The claude leg
 # needs ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN, the codex leg
 # OPENAI_API_KEY. A missing key FAILS the leg: a forgotten key must not
-# silently green the check.
+# silently green the check. `claude_model` runs both tests with another Claude
+# model, for example to compare a new one.
+#
+# Harbor Hub is off until a caller passes `hub_org` and HARBOR_API_KEY. An
+# upload holds the full transcripts. It is private to the organization unless
+# `hub_visibility` is public.
 
 on:
   workflow_call:
@@ -71,11 +80,18 @@ on:
       big_legs:
         type: string
         default: '[{"name": "claude-code", "harness": "claude", "model": "claude-sonnet-5-5"}]'
-    # Only the model credentials. A caller passes these and no other secret.
+      # Replaces the model of every claude leg; empty keeps each leg's own.
+      claude_model: { type: string, default: "" }
+      # Harbor Hub organization that owns the uploaded runs; empty: no upload.
+      hub_org: { type: string, default: "" }
+      hub_visibility: { type: string, default: private }
+    # Only the model credentials, and the Harbor key when `hub_org` is set. A
+    # caller passes these and no other secret.
     secrets:
       ANTHROPIC_API_KEY: { required: false }
       CLAUDE_CODE_OAUTH_TOKEN: { required: false }
       OPENAI_API_KEY: { required: false }
+      HARBOR_API_KEY: { required: false }
 
 permissions:
   contents: read
@@ -126,7 +142,7 @@ jobs:
           CLAUDE_CODE_OAUTH_TOKEN: ${{ matrix.harness == 'claude' && secrets.CLAUDE_CODE_OAUTH_TOKEN || '' }}
           OPENAI_API_KEY: ${{ matrix.harness == 'codex' && secrets.OPENAI_API_KEY || '' }}
           HARNESS: ${{ matrix.harness }}
-          MODEL: ${{ matrix.model }}
+          MODEL: ${{ matrix.harness == 'claude' && inputs.claude_model || matrix.model }}
         run: |
           {
             echo "agent-skills: \`$(git -C agent-skills rev-parse HEAD)\`, lightcone-evals: \`$(git -C evals rev-parse HEAD)\`, Harbor $HARBOR_VERSION, hooks $HOOKS"
@@ -192,7 +208,7 @@ jobs:
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           OPENAI_API_KEY: ${{ matrix.harness == 'codex' && secrets.OPENAI_API_KEY || '' }}
           HARNESS: ${{ matrix.harness }}
-          MODEL: ${{ matrix.model }}
+          MODEL: ${{ matrix.harness == 'claude' && inputs.claude_model || matrix.model }}
           STACK_REF: ${{ inputs.stack_ref }}
           TASK: ${{ inputs.big_task }}
         run: |
@@ -211,8 +227,52 @@ jobs:
           folder: jobs/big-${{ matrix.name }}
           name: big-${{ matrix.name }}
 
-  report:
+  hub:
     needs: [small, big]
+    if: ${{ !cancelled() && inputs.hub_org != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: astral-sh/setup-uv@v6
+      - run: uv tool install "harbor==$HARBOR_VERSION"
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: small-*
+          path: runs
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: big-*
+          path: runs
+      # Each folder under jobs/ is one Harbor job. A failed upload only costs
+      # the link: the test results do not depend on the Hub.
+      - name: Upload each Harbor job to the Hub
+        env:
+          HARBOR_API_KEY: ${{ secrets.HARBOR_API_KEY }}
+          HUB_ORG: ${{ inputs.hub_org }}
+          HUB_VISIBILITY: ${{ inputs.hub_visibility }}
+        run: |
+          case "$HUB_VISIBILITY" in
+            private|public) ;;
+            *) echo "::error::hub_visibility must be private or public"; exit 1 ;;
+          esac
+          shopt -s nullglob
+          uploaded=()
+          for result in runs/*/jobs/*/result.json; do
+            if harbor upload "$(dirname "$result")" --org "$HUB_ORG" "--$HUB_VISIBILITY"; then
+              uploaded+=("$(jq -r .id "$result")")
+            else
+              echo "::warning::$result was not uploaded to Harbor Hub, so its tests get no Harbor link"
+            fi
+          done
+          jq -n '$ARGS.positional' --args "${uploaded[@]}" > uploaded.json
+      # results-*: the report job puts it beside the results.json files.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: results-hub
+          path: uploaded.json
+
+  report:
+    needs: [small, big, hub]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 10

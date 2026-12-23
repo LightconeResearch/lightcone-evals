@@ -61,5 +61,32 @@ class AgentSteps(unittest.TestCase):
         self.assertIsNone(r.agent_steps(self.trial(None)))
 
 
+class ReadTrials(unittest.TestCase):
+    JOB = "0a1b2c3d-0000-4000-8000-000000000001"
+
+    def read(self, result, job=True):
+        folder = Path(tempfile.mkdtemp())
+        if job:
+            (folder / "result.json").write_text(json.dumps({"id": self.JOB}))
+        (folder / "t__abc").mkdir()
+        (folder / "t__abc" / "result.json").write_text(json.dumps({"task_name": "t"} | result))
+        return r.read_trials(folder)
+
+    def test_phases_times_and_the_harbor_job(self):
+        [trial] = self.read({
+            "started_at": "2026-12-22T10:00:00Z", "finished_at": "2026-12-22T10:02:00Z", "reward_valid": True,
+            "environment_setup": {"started_at": "2026-12-22T10:00:00Z", "finished_at": "2026-12-22T10:00:20.500000Z"},
+            "agent_execution": {"started_at": "2026-12-22T10:00:30Z", "finished_at": None},
+            "verifier": None,
+        })
+        self.assertEqual(trial["phases"], {"environment_setup": 20.5})  # a phase with no end has no length
+        self.assertEqual((trial["started_at"], trial["finished_at"]), ("2026-12-22T10:00:00Z", "2026-12-22T10:02:00Z"))
+        self.assertEqual((trial["graded"], trial["harbor_job"]), (True, self.JOB))
+
+    def test_a_job_that_wrote_no_result_still_gives_its_trials(self):
+        [trial] = self.read({}, job=False)
+        self.assertEqual((trial["graded"], trial["harbor_job"], trial["phases"]), (None, None, {}))
+
+
 if __name__ == "__main__":
     unittest.main()

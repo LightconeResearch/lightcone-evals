@@ -42,8 +42,15 @@ def load(folder: Path | None) -> dict[str, dict]:
                 "passed": any(r.get("passed") for r in runs),
                 "steps": shown.get("steps"),
                 "cost_usd": sum(r.get("cost_usd") or 0 for r in runs),
+                "harbor_job": shown.get("harbor_job"),
             }
     return tests
+
+
+def uploaded_jobs(folder: Path) -> set[str]:
+    """The ids of the Harbor jobs that harbor.yml's hub job uploaded to
+    Harbor Hub: empty while the upload is off."""
+    return {job for path in folder.rglob("uploaded.json") for job in json.loads(path.read_text())}
 
 
 def compare(current: dict[str, dict], previous: dict[str, dict]) -> list[str]:

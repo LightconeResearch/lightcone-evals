@@ -48,6 +48,12 @@ class Compare(unittest.TestCase):
         self.assertEqual(c.compare(c.load(self.now), c.load(self.before)),
                          ["claude/hooks-on/a/x: passed in the last run, fails now"])
 
+    def test_uploaded_jobs_are_read_from_the_hub_job_list(self):
+        self.assertEqual(c.uploaded_jobs(self.now), set())
+        (self.now / "results-hub").mkdir()
+        (self.now / "results-hub" / "uploaded.json").write_text('["job-1", "job-2"]')
+        self.assertEqual(c.uploaded_jobs(self.now), {"job-1", "job-2"})
+
     def test_legs_with_no_tests_are_reported_not_failed(self):
         results(self.now, "small", [])
         with mock.patch.object(sys, "argv", ["compare.py", "--current", str(self.now)]), \
