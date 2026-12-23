@@ -1,0 +1,40 @@
+name: Weekly Harbor run
+
+# Every test every Monday: the small checks, then the big test, with
+# agent-skills main and lightcone-cli main, compared with the last weekly run
+# (compare.yml warns when a test now fails or its agent steps clearly rise).
+# GitHub runs a schedule only from the default branch, so this starts once
+# the file is on main.
+
+on:
+  schedule:
+    - cron: "0 14 * * 1" # Monday 14:00 UTC (6 AM PT)
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: weekly-harbor
+  cancel-in-progress: false
+
+jobs:
+  harbor:
+    uses: ./.github/workflows/harbor.yml
+    secrets:
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+    with:
+      tasks_ref: ${{ github.sha }}
+      big: true
+
+  compare:
+    needs: harbor
+    # A run with failed tests still has results to compare; a cancelled or
+    # skipped one has none.
+    if: ${{ !cancelled() && needs.harbor.result != 'skipped' }}
+    uses: ./.github/workflows/compare.yml
+    with:
+      tasks_ref: ${{ github.sha }}

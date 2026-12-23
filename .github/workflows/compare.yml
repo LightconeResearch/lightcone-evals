@@ -1,0 +1,61 @@
+name: Compare with the last run
+
+# Called after harbor.yml in the same run: compares this run's
+# `harbor-results` with the same caller workflow's last finished run on the
+# same branch, and warns when a test that passed now fails or when the
+# agent's steps clearly went up (agent-skills/compare.py). It never fails.
+# The caller must grant `actions: read`, to list runs and download the last
+# run's artifact.
+
+on:
+  workflow_call:
+    inputs:
+      tasks_ref: { type: string, default: main }
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: LightconeResearch/lightcone-evals
+          ref: ${{ inputs.tasks_ref }}
+          path: evals
+      - uses: actions/download-artifact@v4
+        with:
+          name: harbor-results
+          path: current
+
+      # In a called workflow, github.workflow_ref names the caller.
+      - name: Download the last run's results
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          WORKFLOW_REF: ${{ github.workflow_ref }}
+          BRANCH: ${{ github.ref_name }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          workflow=$(basename "${WORKFLOW_REF%%@*}")
+          # A failure inside $(...) in a for list does not stop the step, so
+          # check the listing on its own: a failed call is not "no earlier run".
+          if ! ids=$(gh api "repos/$REPO/actions/workflows/$workflow/runs?branch=$BRANCH&status=completed&per_page=20" \
+                       --jq '.workflow_runs[].id'); then
+            echo "::warning::Could not list the earlier runs of $workflow, so this run is not compared"
+            exit 0
+          fi
+          for id in $ids; do
+            [ "$id" = "$RUN_ID" ] && continue
+            if gh run download "$id" -R "$REPO" -n harbor-results -D previous 2>/dev/null; then
+              echo "Comparing with run $id: https://github.com/$REPO/actions/runs/$id"
+              exit 0
+            fi
+          done
+          echo "::notice::No earlier finished run of $workflow on $BRANCH has harbor-results"
+
+      - name: Compare
+        run: python3 evals/agent-skills/compare.py --current current --previous previous

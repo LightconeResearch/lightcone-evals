@@ -1,0 +1,30 @@
+schema_version = "1.4"
+artifacts = []
+
+[task]
+# run_hooks.py sets the name for each spec test.
+name = "agent-skills/hook-task"
+version = "0.1.0"
+description = "One test of an agent-skills hook spec (tests/<plugin>.yaml): a real agent session with the plugin installed, and a check that each hook left its evidence."
+
+[metadata]
+category = "agent-skills"
+difficulty = "easy"
+
+[verifier]
+timeout_sec = 120.0
+# The verifier reads the agent's session files, the edited file and the
+# session's TMPDIR, so it must run in the agent's own container.
+environment_mode = "shared"
+
+[agent]
+timeout_sec = 600.0
+
+[environment]
+network_mode = "public"
+build_timeout_sec = 900.0
+os = "linux"
+cpus = 2
+memory_mb = 4096
+storage_mb = 10240
+gpus = 0

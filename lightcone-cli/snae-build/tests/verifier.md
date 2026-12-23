@@ -26,13 +26,17 @@ verifier:
 
 ## verifier intent
 
-Mirror lightcone-cli's own eval gate — `astra validate astra.yaml`,
-`lc materialize --check` up to date with at least one output made, and
-`ro-crate-metadata.json` present — as three deterministic dimensions, with
-partial credit for how many of the declared outputs the agent actually got
-to `current` (read from `lc status --json`). A spec that never gets its
-formats declared scores 0 on the second and third dimensions, since the
-engine cannot name a file to write.
+Mirror lightcone-cli's own eval gate — `astra validate astra.yaml` and
+`lc materialize --check` up to date with at least one result made — with
+partial credit for how many of the planned results the agent actually got
+to `ok` (read from `lc status --json`). `publication_ready` also asks for
+what `lc publish` needs before it makes a project public: a license under
+`[project]` in the committed `pyproject.toml`. It is read as `lc publish`
+reads it, since lc has no offline check for it, and it must be the MIT
+license that `instruction.md` names.
+
+The seed declares no output `format`, which ASTRA 0.1 requires, so the
+untouched seed is invalid and scores 0 on all three dimensions.
 
 The verifier also records two unweighted facts about how the agent got
 there, read from the ATIF trajectory Harbor syncs to `/logs/agent` before
