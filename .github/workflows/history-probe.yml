@@ -44,10 +44,12 @@ jobs:
       - name: Open the history branch
         working-directory: evals
         run: |
+          # The full ref name: a short one also matches the end of other
+          # branch names.
           status=0
-          git ls-remote --exit-code --heads origin "$BRANCH" > /dev/null || status=$?
+          git ls-remote --exit-code origin "refs/heads/$BRANCH" > /dev/null || status=$?
           case $status in
-            0) git fetch --depth 1 origin "$BRANCH"
+            0) git fetch --depth 1 origin "refs/heads/$BRANCH"
                git worktree add -B "$BRANCH" ../history FETCH_HEAD ;;
             2) git worktree add --orphan -b "$BRANCH" ../history ;; # the first run
             *) exit "$status" ;;
