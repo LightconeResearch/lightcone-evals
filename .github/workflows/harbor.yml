@@ -13,6 +13,8 @@ name: Harbor checks
 #    and `harbor analyze` judges the agent's trial by the task's rubric.
 # 3. report: all results in one table, and one artifact `harbor-results` that
 #    compare.yml reads to compare a run with the last one.
+#    The report job also writes `harbor-comment`: the results as a PR comment,
+#    which pr-comment.yml posts.
 #
 # `hooks: false` turns the plugin's hooks off in every session (Claude Code's
 # disableAllHooks, Codex's hooks feature), so the same tests run with and
@@ -38,6 +40,12 @@ name: Harbor checks
 #         OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
 #       with:
 #         skills_ref: ${{ github.event.pull_request.head.sha || github.sha }}
+#     comment:
+#       needs: harbor
+#       if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+#       permissions:
+#         pull-requests: write
+#       uses: LightconeResearch/lightcone-evals/.github/workflows/pr-comment.yml@main
 #
 # lightcone-cli passes `stack_ref` and `big: true` instead.
 #
@@ -218,6 +226,23 @@ jobs:
         with:
           pattern: results-*
           path: harbor-results
+      # Written before the report, so a run with no results still gets a comment.
+      - name: Write the PR comment
+        env:
+          SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          SMALL: ${{ needs.small.result }}
+          BIG: ${{ needs.big.result }}
+          BIG_TASK: ${{ inputs.big_task }}
+          BIG_LEGS: ${{ inputs.big_legs }}
+        run: |
+          mkdir -p harbor-results
+          python3 evals/agent-skills/pr_comment.py --current harbor-results --sha "$SHA" --run-url "$RUN_URL" \
+            --small "$SMALL" --big "$BIG" --big-task "$BIG_TASK" --big-legs "$BIG_LEGS" > comment.md
+      - uses: actions/upload-artifact@v4
+        with:
+          name: harbor-comment
+          path: comment.md
       - name: Report all tests
         run: python3 evals/agent-skills/compare.py --current harbor-results
       - uses: actions/upload-artifact@v4

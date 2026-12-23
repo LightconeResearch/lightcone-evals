@@ -91,6 +91,13 @@ jobs:
       big: ${{ needs.changes.outputs.big == 'true' }}
       hooks: ${{ github.event_name != 'workflow_dispatch' || inputs.hooks }}
 
+  comment:
+    needs: harbor
+    if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+    permissions:
+      pull-requests: write
+    uses: ./.github/workflows/pr-comment.yml
+
   compare:
     needs: harbor
     # !cancelled(), not always(): a Harbor run with failed tests still has

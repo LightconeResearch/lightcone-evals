@@ -36,6 +36,11 @@ agent-skills plugin the way a user does. It runs, in this order:
    `harbor analyze` reports the task's `rubric.toml` checks.
 3. **report**: one table of all tests, and the artifact `harbor-results`.
 
+On a pull request, `pr-comment.yml` then posts the results as one PR comment:
+pass, fail or skipped per test and harness, the tested commit, and a link to
+the run. Each run updates the same comment. The caller grants it
+`pull-requests: write`, and no other job gets that permission.
+
 `hooks: false` turns the plugin's hooks off, so the same tests run with and
 without hooks (only the skill checks among the small tests). Each caller
 passes its own commit for the side under test and only the model keys; the
