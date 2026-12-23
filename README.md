@@ -34,7 +34,9 @@ agent-skills plugin the way a user does. It runs, in this order:
    by default `lightcone-cli/snae-build`, with lightcone-cli at `stack_ref`.
    The reference solution must score 1.0 first; then the agent runs, and
    `harbor analyze` reports the task's `rubric.toml` checks.
-3. **report**: one table of all tests, and the artifact `harbor-results`.
+3. **report**: one table of all tests, with each test's harness, model, steps
+   and Harbor's own phase times (environment setup, agent install, agent run,
+   verifier), and the artifact `harbor-results`.
 
 On a pull request from a branch of the same repository, `pr-comment.yml` then
 posts the results as one PR comment: pass, fail or skipped per test and

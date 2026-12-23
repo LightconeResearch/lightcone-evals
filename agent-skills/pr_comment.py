@@ -6,7 +6,8 @@
 
 --current holds the run's results.json files (see compare.py). The body is a
 matrix of tests by harness, each cell pass, fail or skipped, with the tested
-commit and a link to the Actions run. MARKER opens the body, so the workflow
+commit, the models and a link to the Actions run. When one harness ran a test
+with two models, its cell names each model. MARKER opens the body, so the workflow
 finds the same comment again and updates it on each run.
 
 Test names come from spec files, so every name is escaped: it cannot break
@@ -37,32 +38,54 @@ def escape(text: str) -> str:
     )
 
 
-def cells(tests: dict[str, dict], skipped: list[tuple[str, str]]) -> dict[str, dict[str, str]]:
-    """Each test label's state per harness: pass, fail or skipped."""
-    matrix: dict[str, dict[str, str]] = {}
+Matrix = dict[str, dict[str, dict[str, str]]]  # label -> harness -> model -> state
+
+
+def cells(tests: dict[str, dict], skipped: list[tuple[str, str, str]]) -> Matrix:
+    """Each test label's state per harness and model: pass, fail or skipped."""
+    matrix: Matrix = {}
     for test in tests.values():
-        matrix.setdefault(test["label"], {})[test["harness"]] = PASS if test["passed"] else FAIL
-    for label, harness in skipped:
-        matrix.setdefault(label, {}).setdefault(harness, SKIPPED)
+        state = PASS if test["passed"] else FAIL
+        matrix.setdefault(test["label"], {}).setdefault(test["harness"], {})[test["model"]] = state
+    for label, harness, model in skipped:
+        matrix.setdefault(label, {}).setdefault(harness, {}).setdefault(model, SKIPPED)
     return matrix
 
 
-def body(matrix: dict[str, dict[str, str]], sha: str, run_url: str, jobs: dict[str, str]) -> str:
+def cell(models: dict[str, str] | None) -> str:
+    """One state, or each model's state when the harness ran two models."""
+    if not models:
+        return "–"
+    if len(models) == 1:
+        return next(iter(models.values()))
+    return "<br>".join(f"{state} {escape(model)}" for model, state in sorted(models.items()))
+
+
+def passed(matrix: Matrix, jobs: dict[str, str]) -> bool:
+    """Green only when the small tests ran and passed, the big test passed or
+    was not asked for, and no test failed: a job that was cancelled or timed
+    out wrote no result, and must not read as a pass."""
+    no_failure = all(FAIL not in models.values() for row in matrix.values() for models in row.values())
+    return jobs.get("small") == "success" and jobs.get("big") in ("success", "skipped") and no_failure
+
+
+def body(matrix: Matrix, sha: str, run_url: str, jobs: dict[str, str]) -> str:
     harnesses = sorted({h for row in matrix.values() for h in row})
-    failed = any(FAIL in row.values() for row in matrix.values()) or "failure" in jobs.values()
+    models = {h: sorted({m for row in matrix.values() for m in row.get(h, {})}) for h in harnesses}
     lines = [
         MARKER,
-        f"## {'❌' if failed else '✅'} Harbor checks",
+        f"## {'✅' if passed(matrix, jobs) else '❌'} Harbor checks",
         "",
         f"Tested commit `{sha[:7]}` · [Actions run]({run_url}) · "
         + ", ".join(f"{job} {result}" for job, result in jobs.items()),
         "",
     ]
     if matrix:
+        lines += ["Models: " + "; ".join(f"{h} {', '.join(escape(m) for m in models[h])}" for h in harnesses), ""]
         lines += ["| test | " + " | ".join(harnesses) + " |", "|---" * (len(harnesses) + 1) + "|"]
         for label in sorted(matrix):
             row = matrix[label]
-            lines.append(f"| {escape(label)} | " + " | ".join(row.get(h, "–") for h in harnesses) + " |")
+            lines.append(f"| {escape(label)} | " + " | ".join(cell(row.get(h)) for h in harnesses) + " |")
     else:
         lines.append("No test wrote a result. The Actions run shows why.")
     return "\n".join(lines) + "\n"
@@ -81,7 +104,7 @@ def main() -> None:
     skipped = []
     if args.big == "skipped" and args.big_task:
         label = f"big/{Path(args.big_task).name}"
-        skipped = [(label, leg["harness"]) for leg in json.loads(args.big_legs)]
+        skipped = [(label, leg["harness"], leg.get("model") or "default") for leg in json.loads(args.big_legs)]
     matrix = cells(load(args.current), skipped)
     sys.stdout.write(body(matrix, args.sha, args.run_url, {"small": args.small, "big": args.big}))
 

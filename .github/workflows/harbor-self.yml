@@ -67,13 +67,19 @@ jobs:
           INPUT_BIG: ${{ inputs.big }}
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
+          # A failed diff stops the job (bash -e): a piped diff would fail
+          # silently and skip the big test.
           if [ "$EVENT" = workflow_dispatch ]; then
             big=$INPUT_BIG
-          elif git diff --name-only "$BASE" HEAD \
-              | grep -qE '^(lightcone-cli/|agent-skills/(run_task|harbor_runs|plugin_agents)\.py$|\.github/)'; then
-            big=true
+          elif [ -z "${BASE//0/}" ]; then
+            big=true  # a new branch has no base to diff against
           else
-            big=false
+            changed=$(git diff --name-only "$BASE" HEAD)
+            if grep -qE '^(lightcone-cli/|agent-skills/(run_task|harbor_runs|plugin_agents)\.py$|\.github/)' <<< "$changed"; then
+              big=true
+            else
+              big=false
+            fi
           fi
           echo "big=$big" | tee -a "$GITHUB_OUTPUT"
 

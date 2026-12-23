@@ -35,9 +35,9 @@ sed -i '/^\[project\]$/a license = "MIT"' pyproject.toml
 git add -A
 git commit -q -m "Declare a license for publication"
 
-# The gate instruction.md states, checked here so a broken oracle fails loudly.
+# The gate that tests/test.sh scores, checked here so a broken oracle fails loudly.
 astra validate astra.yaml
 lc materialize --check
 
-# Release the allocation, as the instruction asks the agent to.
+# Release the local compute allocation.
 lc compute down local

@@ -19,7 +19,8 @@ The steps, each a gate for the next:
 
 A pass is: oracle 1.0, agent reward 1.0 with no error, and an analysis.
 results.json in --out has the same shape as run_hooks.py's, so one compare
-step reads both. Exit status: 0 pass, 1 fail, 2 usage or setup error.
+step reads both. Exit status: 0 pass, 1 fail or setup error,
+2 bad command line.
 """
 
 import argparse

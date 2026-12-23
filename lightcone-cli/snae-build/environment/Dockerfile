@@ -1,6 +1,6 @@
 FROM python:3.12-slim
 
-# CI's materialize.sh rewrites this line to pin the stack under test
+# run_task.py (pin_stack) rewrites this line to pin the stack under test
 # (stack_ref). Keep the exact "ARG LIGHTCONE_COMMIT=" spelling.
 ARG LIGHTCONE_COMMIT=94aa6f6e89ffef3a00a68ba3c6c0dc910b73015d
 

@@ -5,7 +5,8 @@
 
 --current and --previous hold results.json files, at any depth: one per small
 leg (run_hooks.py) and one per big leg (run_task.py). Each test is keyed by
-harness, hooks setting and label, so a test is compared only with itself.
+harness, model, hooks setting and label, so a test is compared only with
+itself: a new model starts a new row, it is not compared with the old one.
 
 The comparison warns, and never fails: a test that passed last time and fails
 now, and a test whose agent took clearly more steps (STEP_RISE, and at least
@@ -22,6 +23,10 @@ from pathlib import Path
 STEP_RISE = 1.25
 STEP_MIN_RISE = 3
 
+# Harbor's timed phases of a trial (harbor_runs.PHASES), as the report names them.
+PHASE_NAMES = {"environment_setup": "env", "agent_setup": "agent install",
+               "agent_execution": "agent run", "verifier": "verifier"}
+
 
 def load(folder: Path | None) -> dict[str, dict]:
     """Every test in the results.json files under `folder`, by key."""
@@ -33,12 +38,15 @@ def load(folder: Path | None) -> dict[str, dict]:
         for test in data.get("tests", []):
             runs = test.get("runs") or []
             shown = next((r for r in runs if r.get("passed")), runs[-1] if runs else {})
-            key = f"{data['harness']}/hooks-{data.get('hooks', 'on')}/{test['label']}"
+            model, hooks = data.get("model") or "default", data.get("hooks", "on")
+            key = f"{data['harness']}/{model}/hooks-{hooks}/{test['label']}"
             tests[key] = {
                 "key": key,
                 "harness": data["harness"],
                 "label": test["label"],
-                "model": data.get("model"),
+                "model": model,
+                "hooks": hooks,
+                "phases": shown.get("phases") or {},
                 "passed": any(r.get("passed") for r in runs),
                 "steps": shown.get("steps"),
                 "cost_usd": sum(r.get("cost_usd") or 0 for r in runs),
@@ -65,14 +73,22 @@ def compare(current: dict[str, dict], previous: dict[str, dict]) -> list[str]:
     return warnings
 
 
+def seconds(phases: dict[str, float]) -> str:
+    """The trial's phase times as one cell, in PHASE_NAMES order."""
+    return " / ".join("" if phases.get(p) is None else f"{phases[p]:.0f}" for p in PHASE_NAMES) if phases else ""
+
+
 def report(current: dict[str, dict], previous: dict[str, dict], warnings: list[str], has_previous: bool) -> str:
+    time_header = "seconds: " + " / ".join(PHASE_NAMES.values())
     lines = ["### All tests" + (" compared with the last run" if has_previous else ""), "",
-             "| test | result | steps | last steps |", "|---|---|---|---|"]
+             f"| test | harness | model | hooks | result | steps | last steps | {time_header} |",
+             "|---|---|---|---|---|---|---|---|"]
     for key, now in sorted(current.items()):
         before = previous.get(key) or {}
         last = "" if before.get("steps") is None else str(before["steps"])
         steps = "" if now["steps"] is None else str(now["steps"])
-        lines.append(f"| {key} | {'pass' if now['passed'] else '**FAIL**'} | {steps} | {last} |")
+        lines.append(f"| {now['label']} | {now['harness']} | {now['model']} | {now['hooks']} | "
+                     f"{'pass' if now['passed'] else '**FAIL**'} | {steps} | {last} | {seconds(now['phases'])} |")
     cost = sum(t["cost_usd"] for t in current.values())
     lines += ["", f"Agent cost, all tests: ${cost:.4f}"]
     if not has_previous:

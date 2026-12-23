@@ -29,8 +29,8 @@ agent load the right skill.
 What Harbor adds: each session runs in its own container, so its TMPDIR and
 its config home belong to that session alone.
 
-Exit status: 0 when every test passed, 1 when any test failed, 2 on a usage
-or setup error. A markdown report goes to stdout and to $GITHUB_STEP_SUMMARY
+Exit status: 0 when every test passed, 1 when any test failed or on a setup
+error, 2 on a bad command line. A markdown report goes to stdout and to $GITHUB_STEP_SUMMARY
 when that is set; results.json goes to --out.
 """
 

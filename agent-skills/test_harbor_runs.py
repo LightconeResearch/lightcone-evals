@@ -61,5 +61,26 @@ class AgentSteps(unittest.TestCase):
         self.assertIsNone(r.agent_steps(self.trial(None)))
 
 
+class ReadTrials(unittest.TestCase):
+    def read(self, result):
+        folder = Path(tempfile.mkdtemp())
+        (folder / "t__abc").mkdir()
+        (folder / "t__abc" / "result.json").write_text(json.dumps({"task_name": "t"} | result))
+        return r.read_trials(folder)
+
+    def test_phase_times_in_seconds(self):
+        [trial] = self.read({
+            "environment_setup": {"started_at": "2026-12-22T10:00:00Z", "finished_at": "2026-12-22T10:00:20.500000Z"},
+            "agent_setup": {"started_at": "2026-12-22T10:00:20.500000Z", "finished_at": "2026-12-22T10:01:00Z"},
+            "agent_execution": {"started_at": "2026-12-22T10:01:00Z", "finished_at": None},
+            "verifier": None,
+        })
+        self.assertEqual(trial["phases"], {"environment_setup": 20.5, "agent_setup": 39.5})  # no end, no length
+
+    def test_a_trial_with_no_timing_has_no_phases(self):
+        [trial] = self.read({})
+        self.assertEqual(trial["phases"], {})
+
+
 if __name__ == "__main__":
     unittest.main()

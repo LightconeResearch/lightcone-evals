@@ -3,13 +3,15 @@ the harness table, the Harbor command, and how a trial is read back.
 
 A trial's record, as both runners write it into results.json:
     task, trial, rewards, passed, problems, inconclusive, error, cost_usd,
-    steps (the agent's steps in the trajectory, None if there is none)
+    steps (the agent's steps in the trajectory, None if there is none),
+    phases (seconds per timed phase of the trial, see PHASES)
 """
 
 import json
 import os
 import re
 import subprocess
+from datetime import datetime
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -46,6 +48,9 @@ SETUP_ERRORS = (
     "DownloadVerifierDirError",
 )
 SETUP_RETRIES = 2
+
+# The timed phases of a trial, as Harbor's result.json names them.
+PHASES = ("environment_setup", "agent_setup", "agent_execution", "verifier")
 
 
 def agent_kwargs(harness: str, hooks: bool, extra: list[str] = ()) -> list[str]:
@@ -147,6 +152,18 @@ def agent_steps(trial_dir: Path) -> int | None:
     return sum(1 for step in steps if step.get("source") == "agent")
 
 
+def phase_seconds(result: dict) -> dict[str, float]:
+    """How long each phase of a trial took. A phase that did not start or did
+    not finish is left out: it has no length."""
+    seconds = {}
+    for phase in PHASES:
+        timing = result.get(phase) or {}
+        start, end = timing.get("started_at"), timing.get("finished_at")
+        if start and end:
+            seconds[phase] = round((datetime.fromisoformat(end) - datetime.fromisoformat(start)).total_seconds(), 1)
+    return seconds
+
+
 def read_trials(job_dir: Path) -> list[dict]:
     """Every trial Harbor recorded in one job folder, as a trial record."""
     trials = []
@@ -171,6 +188,7 @@ def read_trials(job_dir: Path) -> list[dict]:
                 "error": f"{error['exception_type']}: {short_error(error['exception_message'])}" if error else None,
                 "cost_usd": agent.get("cost_usd"),
                 "steps": agent_steps(trial_dir),
+                "phases": phase_seconds(result),
             }
         )
     return trials
