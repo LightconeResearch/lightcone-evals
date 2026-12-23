@@ -13,6 +13,8 @@ name: Harbor checks
 #    and `harbor analyze` judges the agent's trial by the task's rubric.
 # 3. report: all results in one table, and one artifact `harbor-results` that
 #    compare.yml reads to compare a run with the last one.
+# 4. comment (pull requests only): the same results as one PR comment, a
+#    matrix of pass, fail and skipped per test and harness, updated each run.
 #
 # `hooks: false` turns the plugin's hooks off in every session (Claude Code's
 # disableAllHooks, Codex's hooks feature), so the same tests run with and
@@ -31,6 +33,11 @@ name: Harbor checks
 #     contents: read
 #   jobs:
 #     harbor:
+#       # The comment job writes the PR comment; a called workflow gets no
+#       # permission that its caller does not give.
+#       permissions:
+#         contents: read
+#         pull-requests: write
 #       uses: LightconeResearch/lightcone-evals/.github/workflows/harbor.yml@main
 #       secrets:
 #         ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
@@ -218,9 +225,68 @@ jobs:
         with:
           pattern: results-*
           path: harbor-results
+      # Written before the report, so a run with no results still gets a comment.
+      - name: Write the PR comment
+        env:
+          SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          SMALL: ${{ needs.small.result }}
+          BIG: ${{ needs.big.result }}
+          BIG_TASK: ${{ inputs.big_task }}
+          BIG_LEGS: ${{ inputs.big_legs }}
+        run: |
+          mkdir -p harbor-results
+          python3 evals/agent-skills/pr_comment.py --current harbor-results --sha "$SHA" --run-url "$RUN_URL" \
+            --small "$SMALL" --big "$BIG" --big-task "$BIG_TASK" --big-legs "$BIG_LEGS" > comment.md
+      - uses: actions/upload-artifact@v4
+        with:
+          name: harbor-comment
+          path: comment.md
       - name: Report all tests
         run: python3 evals/agent-skills/compare.py --current harbor-results
       - uses: actions/upload-artifact@v4
         with:
           name: harbor-results
           path: harbor-results
+
+  # The only job that can write to the PR, and it holds no model key. It skips
+  # PRs from forks, whose token cannot write. It updates the same comment on
+  # each run, and only while the tested commit is still the PR's head, so an
+  # older run that ends late cannot replace a newer run's results.
+  comment:
+    needs: report
+    if: >-
+      !cancelled() && github.event_name == 'pull_request'
+      && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: write
+    concurrency:
+      group: harbor-comment-${{ github.repository }}-${{ github.event.pull_request.number }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: harbor-comment
+      - name: Post or update the PR comment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          head=$(gh api "repos/$REPO/pulls/$PR" --jq .head.sha)
+          if [ "$head" != "$SHA" ]; then
+            echo "::notice::The PR's head is now $head; its own run updates the comment"
+            exit 0
+          fi
+          marker=$(head -n 1 comment.md)
+          ids=$(gh api --paginate "repos/$REPO/issues/$PR/comments" \
+                  --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$marker\"))) | .id")
+          id=${ids%%$'\n'*}
+          if [ -n "$id" ]; then
+            gh api -X PATCH "repos/$REPO/issues/comments/$id" -F body=@comment.md > /dev/null
+          else
+            gh api "repos/$REPO/issues/$PR/comments" -F body=@comment.md > /dev/null
+          fi

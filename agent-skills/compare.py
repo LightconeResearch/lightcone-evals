@@ -36,6 +36,8 @@ def load(folder: Path | None) -> dict[str, dict]:
             key = f"{data['harness']}/hooks-{data.get('hooks', 'on')}/{test['label']}"
             tests[key] = {
                 "key": key,
+                "harness": data["harness"],
+                "label": test["label"],
                 "model": data.get("model"),
                 "passed": any(r.get("passed") for r in runs),
                 "steps": shown.get("steps"),
